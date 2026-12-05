@@ -1,0 +1,193 @@
+id,alert_date,lon,lat,area_ha,tipo_pressao,estado,municipio,overlap_ti,overlap_uc,risk_score,nivel_risco,biome,hash_integridade,fonte
+ALT-2023-00374,2023-04-01,-55.152741,-3.652317,3746.53,agro_ilegal,PA,,,APA Estadual Tapajós,0.752,CRÍTICO,Amazônia,5b77ca618b3874b2,sandbox/synthetic
+ALT-2023-00253,2023-07-02,-51.831119,-6.233236,1782.68,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,16501697775f9c84,sandbox/synthetic
+ALT-2023-00033,2023-05-25,-51.490922,-4.883306,1609.78,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,16bf7db35b0d8b33,sandbox/synthetic
+ALT-2023-00393,2023-01-18,-54.584587,-5.552033,1564.97,agro_ilegal,PA,,Kayapó,,0.993,CRÍTICO,Amazônia,33e9c35aa4a28457,sandbox/synthetic
+ALT-2023-00154,2023-10-01,-51.550345,-5.40533,1484.98,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,0ebfbd840d8d514c,sandbox/synthetic
+ALT-2023-00180,2023-09-13,-52.210809,-6.745258,1476.99,grilagem_agro,PA,,Kayapó,,0.991,CRÍTICO,Amazônia,f50225035f1e23dc,sandbox/synthetic
+ALT-2023-00039,2023-08-18,-55.251151,-4.56414,1259.64,agro_ilegal,PA,,,APA Estadual Tapajós,0.863,CRÍTICO,Amazônia,2975e9f418295007,sandbox/synthetic
+ALT-2023-00101,2023-12-27,-46.322098,-3.708187,1185.98,soja_ilegal,MA,,Arariboia,,0.833,CRÍTICO,Amazônia,6fcada518c485725,sandbox/synthetic
+ALT-2023-00305,2023-10-25,-51.674534,-4.959006,1112.26,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,cb2f82810016def9,sandbox/synthetic
+ALT-2023-00417,2023-09-27,-45.093,-3.566637,1078.47,soja_ilegal,MA,,Arariboia,,0.917,CRÍTICO,Amazônia,51c4b3e076bd0fc8,sandbox/synthetic
+ALT-2023-00021,2023-12-05,-54.462113,-8.020568,1013.52,agro_ilegal,PA,,Kayapó,,0.984,CRÍTICO,Amazônia,7bd2bcf6b4a96224,sandbox/synthetic
+ALT-2023-00312,2023-09-11,-51.78708,-5.399967,976.16,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,0c3f2302eb1c95dd,sandbox/synthetic
+ALT-2023-00044,2023-06-21,-52.069759,-4.903325,928.26,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,99434815cbce6a82,sandbox/synthetic
+ALT-2023-00469,2023-10-11,-44.513823,-3.60275,927.42,soja_ilegal,MA,,Arariboia,,0.896,CRÍTICO,Amazônia,23a070dd7b160822,sandbox/synthetic
+ALT-2023-00219,2023-08-12,-55.39434,-5.178521,925.61,agro_ilegal,PA,,,APA Estadual Tapajós,0.9,CRÍTICO,Amazônia,40d776ddf217b64f,sandbox/synthetic
+ALT-2023-00411,2023-09-09,-52.413882,-5.938736,911.98,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,fac63e3051ace191,sandbox/synthetic
+ALT-2023-00127,2023-08-10,-51.974595,-6.60837,905.64,grilagem_agro,PA,,Kayapó,,1.0,CRÍTICO,Amazônia,2865978e3fd46720,sandbox/synthetic
+ALT-2023-00152,2023-02-06,-54.561191,-4.894316,901.82,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,05ce38c3917d1ff2,sandbox/synthetic
+ALT-2023-00353,2023-06-11,-45.502188,-3.67249,870.37,soja_ilegal,MA,,Arariboia,,0.906,CRÍTICO,Amazônia,568b409aacc29bef,sandbox/synthetic
+ALT-2023-00110,2023-07-23,-51.713261,-4.658736,834.71,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,19c9edc149bd6cee,sandbox/synthetic
+ALT-2023-00470,2023-06-14,-52.192641,-6.312614,794.03,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,bd93d944e4279638,sandbox/synthetic
+ALT-2023-00489,2023-09-23,-54.906522,-7.558525,771.88,agro_ilegal,PA,,Kayapó,,1.0,CRÍTICO,Amazônia,123ccd35dd3d7d64,sandbox/synthetic
+ALT-2023-00350,2023-04-03,-54.454999,-4.278056,764.06,agro_ilegal,PA,,Kayapó,,0.963,CRÍTICO,Amazônia,2cb23eefd5cf7734,sandbox/synthetic
+ALT-2023-00191,2023-09-27,-51.621711,-6.975892,763.63,grilagem_agro,PA,,Kayapó,,0.98,CRÍTICO,Amazônia,196657de8928d7b7,sandbox/synthetic
+ALT-2023-00082,2023-07-09,-55.041455,-3.917524,754.88,agro_ilegal,PA,,,APA Estadual Tapajós,0.951,CRÍTICO,Amazônia,947a38219268fd60,sandbox/synthetic
+ALT-2023-00131,2023-08-01,-55.543584,-5.337183,737.79,agro_ilegal,PA,,,APA Estadual Tapajós,0.864,CRÍTICO,Amazônia,2b96de7b22313f8d,sandbox/synthetic
+ALT-2023-00475,2023-06-10,-51.611908,-7.155678,718.36,grilagem_agro,PA,,Kayapó,,0.996,CRÍTICO,Amazônia,bb5e2dcf44c065be,sandbox/synthetic
+ALT-2023-00239,2023-01-03,-51.330468,-6.266607,713.3,grilagem_agro,PA,,,APA Triunfo do Xingu,0.799,CRÍTICO,Amazônia,a8cb4f6adc5712f5,sandbox/synthetic
+ALT-2023-00273,2023-09-26,-51.838611,-6.760747,698.16,grilagem_agro,PA,,Kayapó,,0.96,CRÍTICO,Amazônia,921e4d6847c1cfe8,sandbox/synthetic
+ALT-2023-00381,2023-09-15,-54.951012,-4.586747,697.25,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,4d259da676ab444b,sandbox/synthetic
+ALT-2023-00387,2023-10-26,-55.24786,-4.263229,688.45,agro_ilegal,PA,,,APA Estadual Tapajós,0.926,CRÍTICO,Amazônia,73a53ef3b2f0f8b1,sandbox/synthetic
+ALT-2023-00395,2023-01-07,-51.921506,-5.231469,679.77,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,000f856d8b9c31d2,sandbox/synthetic
+ALT-2023-00229,2023-09-05,-51.451502,-5.499437,675.93,grilagem_agro,PA,,,APA Triunfo do Xingu,0.926,CRÍTICO,Amazônia,419c8835a455dd36,sandbox/synthetic
+ALT-2023-00029,2023-07-04,-55.52257,-3.219097,672.82,agro_ilegal,PA,,,APA Estadual Tapajós,0.948,CRÍTICO,Amazônia,e35689c96b5ec727,sandbox/synthetic
+ALT-2023-00338,2023-08-06,-50.568312,-4.493713,656.19,grilagem_agro,PA,,Trincheira Bacajá,,0.959,CRÍTICO,Amazônia,148d181086c9b74b,sandbox/synthetic
+ALT-2023-00050,2023-09-02,-54.929366,-4.052158,652.16,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,0b2935cbdfa7e7f2,sandbox/synthetic
+ALT-2023-00418,2023-02-11,-55.105163,-4.248814,644.29,agro_ilegal,PA,,,APA Estadual Tapajós,0.88,CRÍTICO,Amazônia,60258225c0be7cf3,sandbox/synthetic
+ALT-2023-00331,2023-05-11,-54.679939,-5.507907,638.66,agro_ilegal,PA,,Kayapó,,0.86,CRÍTICO,Amazônia,3746b0cc00588b51,sandbox/synthetic
+ALT-2023-00349,2023-12-21,-51.779105,-5.683882,633.18,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,4d7e203cb7975205,sandbox/synthetic
+ALT-2023-00416,2023-06-09,-51.693139,-6.050786,603.73,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,cbab240bbe741794,sandbox/synthetic
+ALT-2023-00089,2023-04-20,-54.574329,-6.896988,602.79,agro_ilegal,PA,,Kayapó,,0.935,CRÍTICO,Amazônia,8f1a4c0321c2c098,sandbox/synthetic
+ALT-2023-00290,2023-07-07,-46.114429,-3.689858,599.43,soja_ilegal,MA,,Arariboia,,0.938,CRÍTICO,Amazônia,545a41ceeb9d7ce6,sandbox/synthetic
+ALT-2023-00455,2023-10-05,-51.382614,-4.819632,579.94,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,80cc8974da1152c6,sandbox/synthetic
+ALT-2023-00267,2023-09-16,-45.360226,-4.523346,571.54,soja_ilegal,MA,,Arariboia,,0.845,CRÍTICO,Amazônia,56bac3993e49395a,sandbox/synthetic
+ALT-2023-00161,2023-02-06,-52.586217,-4.057402,557.99,grilagem_agro,PA,,Kayapó,,0.985,CRÍTICO,Amazônia,9e266d98758b1a5f,sandbox/synthetic
+ALT-2023-00483,2023-07-03,-51.580931,-7.514597,533.38,grilagem_agro,PA,,Kayapó,,1.0,CRÍTICO,Amazônia,36942c77015a5f99,sandbox/synthetic
+ALT-2023-00091,2023-06-20,-54.92633,-4.625844,528.22,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,b766827caf80aa5f,sandbox/synthetic
+ALT-2023-00357,2023-05-04,-53.958719,-5.923134,511.58,agro_ilegal,PA,,Kayapó,,0.852,CRÍTICO,Amazônia,e631c39855717b92,sandbox/synthetic
+ALT-2023-00425,2023-05-21,-54.496028,-6.850916,495.94,agro_ilegal,PA,,Kayapó,,0.774,CRÍTICO,Amazônia,ab3dd9215273fdcb,sandbox/synthetic
+ALT-2023-00398,2023-10-04,-56.140292,-3.913244,494.68,agro_ilegal,PA,,,APA Estadual Tapajós,0.801,CRÍTICO,Amazônia,e79fff7164b5b7b3,sandbox/synthetic
+ALT-2023-00366,2023-09-21,-54.759573,-3.82341,489.62,agro_ilegal,PA,,,APA Estadual Tapajós,0.879,CRÍTICO,Amazônia,a9f5152df806e90f,sandbox/synthetic
+ALT-2023-00217,2023-08-20,-54.927027,-2.951813,488.98,agro_ilegal,PA,,,APA Estadual Tapajós,0.781,CRÍTICO,Amazônia,712c9173a771b862,sandbox/synthetic
+ALT-2023-00256,2023-06-04,-54.822245,-7.636891,472.64,agro_ilegal,PA,,Kayapó,,0.868,CRÍTICO,Amazônia,1af010b5d1cdb04e,sandbox/synthetic
+ALT-2023-00077,2023-06-13,-52.007327,-6.821307,459.1,grilagem_agro,PA,,Kayapó,,1.0,CRÍTICO,Amazônia,7ac76766b2b736cf,sandbox/synthetic
+ALT-2023-00138,2023-08-04,-54.710121,-2.993529,458.53,agro_ilegal,PA,,,APA Estadual Tapajós,0.809,CRÍTICO,Amazônia,d602007354eda350,sandbox/synthetic
+ALT-2023-00379,2023-06-08,-55.15253,-4.279602,455.36,agro_ilegal,PA,,,APA Estadual Tapajós,0.762,CRÍTICO,Amazônia,fa9411b111ecc730,sandbox/synthetic
+ALT-2023-00204,2023-06-21,-50.911645,-4.952016,435.67,grilagem_agro,PA,,Trincheira Bacajá,,0.871,CRÍTICO,Amazônia,3106195c8efbcc91,sandbox/synthetic
+ALT-2023-00209,2023-08-07,-52.299108,-4.901884,430.92,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,8ef78529b8d800b8,sandbox/synthetic
+ALT-2023-00369,2023-08-05,-55.169297,-4.713633,416.63,agro_ilegal,PA,,,APA Estadual Tapajós,0.852,CRÍTICO,Amazônia,0f92df250f186f5d,sandbox/synthetic
+ALT-2023-00396,2023-07-20,-54.91241,-7.473843,414.35,agro_ilegal,PA,,Kayapó,,0.982,CRÍTICO,Amazônia,e9f973a0fa72e5e2,sandbox/synthetic
+ALT-2023-00157,2023-10-02,-51.864288,-6.983889,407.04,grilagem_agro,PA,,Kayapó,,0.981,CRÍTICO,Amazônia,9a60de118f1957e5,sandbox/synthetic
+ALT-2023-00005,2023-08-26,-52.155242,-6.237781,398.95,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,71a4240f17eb99ef,sandbox/synthetic
+ALT-2023-00437,2023-06-13,-55.707289,-4.463552,379.59,agro_ilegal,PA,,,APA Estadual Tapajós,0.889,CRÍTICO,Amazônia,e9d24bd420a46ce7,sandbox/synthetic
+ALT-2023-00234,2023-09-13,-54.864508,-7.339031,378.64,agro_ilegal,PA,,Kayapó,,0.893,CRÍTICO,Amazônia,4e14d04e23c44d76,sandbox/synthetic
+ALT-2023-00114,2023-04-13,-54.402228,-4.63662,376.07,agro_ilegal,PA,,Kayapó,,0.801,CRÍTICO,Amazônia,fd930ff172f16c97,sandbox/synthetic
+ALT-2023-00075,2023-07-08,-55.212844,-3.702952,373.91,agro_ilegal,PA,,,APA Estadual Tapajós,0.81,CRÍTICO,Amazônia,94eb6796062e2382,sandbox/synthetic
+ALT-2023-00162,2023-10-20,-54.983754,-7.268105,372.25,agro_ilegal,PA,,Kayapó,,0.93,CRÍTICO,Amazônia,de5611fc0efb928e,sandbox/synthetic
+ALT-2023-00226,2023-07-22,-51.939995,-7.488663,367.87,grilagem_agro,PA,,Kayapó,,0.877,CRÍTICO,Amazônia,2ce21f4acd0031c4,sandbox/synthetic
+ALT-2023-00134,2023-03-22,-54.341293,-7.161965,366.97,agro_ilegal,PA,,Kayapó,,0.75,CRÍTICO,Amazônia,8abe7ab1dc666aef,sandbox/synthetic
+ALT-2023-00488,2023-10-22,-55.094546,-4.271539,362.36,agro_ilegal,PA,,,APA Estadual Tapajós,0.828,CRÍTICO,Amazônia,9b21653268f9591d,sandbox/synthetic
+ALT-2023-00022,2023-06-25,-45.311054,-3.652154,359.92,soja_ilegal,MA,,Arariboia,,0.812,CRÍTICO,Amazônia,029b67baade0fa51,sandbox/synthetic
+ALT-2023-00439,2023-09-18,-51.134869,-4.890418,359.51,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,e90cc57a910dd781,sandbox/synthetic
+ALT-2023-00111,2023-07-13,-54.554204,-4.146438,355.1,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,c61646f0cde9d268,sandbox/synthetic
+ALT-2023-00146,2023-10-26,-55.429254,-3.746976,354.21,agro_ilegal,PA,,,APA Estadual Tapajós,0.9,CRÍTICO,Amazônia,61a134c23ae64e29,sandbox/synthetic
+ALT-2023-00322,2023-08-15,-55.27574,-3.233801,350.82,agro_ilegal,PA,,,APA Estadual Tapajós,0.899,CRÍTICO,Amazônia,1c05880388c65862,sandbox/synthetic
+ALT-2023-00255,2023-11-26,-52.064315,-5.766507,348.91,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,4d68b7c13f86e96b,sandbox/synthetic
+ALT-2023-00321,2023-08-16,-54.786598,-3.460709,348.59,agro_ilegal,PA,,,APA Estadual Tapajós,0.888,CRÍTICO,Amazônia,43c4b5d3691b375b,sandbox/synthetic
+ALT-2023-00304,2023-07-01,-55.504655,-3.653498,347.28,agro_ilegal,PA,,,APA Estadual Tapajós,0.791,CRÍTICO,Amazônia,0f21e2e97f6a6712,sandbox/synthetic
+ALT-2023-00272,2023-07-06,-51.335117,-4.964321,339.24,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,f506fc9143ba4556,sandbox/synthetic
+ALT-2023-00492,2023-05-19,-52.25853,-4.678314,335.22,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,c127b30b05bb0d85,sandbox/synthetic
+ALT-2023-00328,2023-11-02,-55.127826,-5.255886,329.77,agro_ilegal,PA,,,APA Estadual Tapajós,0.752,CRÍTICO,Amazônia,bc1ac0c7b6e2c0d6,sandbox/synthetic
+ALT-2023-00177,2023-07-06,-54.683133,-6.921669,329.29,agro_ilegal,PA,,Kayapó,,0.956,CRÍTICO,Amazônia,0c35d3c8e7ec92ad,sandbox/synthetic
+ALT-2023-00053,2023-09-07,-56.022589,-3.230721,328.91,agro_ilegal,PA,,,APA Estadual Tapajós,0.772,CRÍTICO,Amazônia,e79f7d38e067dd3f,sandbox/synthetic
+ALT-2023-00294,2023-04-07,-54.956441,-4.961409,328.64,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,e100283a929ed7a5,sandbox/synthetic
+ALT-2023-00308,2023-09-23,-45.424762,-4.75583,323.26,soja_ilegal,MA,,Arariboia,,0.8,CRÍTICO,Amazônia,404fc16994b3c59c,sandbox/synthetic
+ALT-2023-00462,2023-11-04,-52.198758,-6.139818,319.5,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,d095c0583356e9fa,sandbox/synthetic
+ALT-2023-00315,2023-05-10,-51.162457,-6.126068,318.01,grilagem_agro,PA,,,APA Triunfo do Xingu,0.796,CRÍTICO,Amazônia,ec526770e196d257,sandbox/synthetic
+ALT-2023-00113,2023-08-02,-55.695128,-3.238479,317.48,agro_ilegal,PA,,,APA Estadual Tapajós,0.83,CRÍTICO,Amazônia,a69df8dd3f9fbc46,sandbox/synthetic
+ALT-2023-00192,2023-09-03,-55.151834,-4.063235,317.16,agro_ilegal,PA,,,APA Estadual Tapajós,0.791,CRÍTICO,Amazônia,d29edd3301c5998a,sandbox/synthetic
+ALT-2023-00334,2023-07-03,-51.64279,-7.046107,314.35,grilagem_agro,PA,,Kayapó,,0.887,CRÍTICO,Amazônia,dbf4e845fa256a7c,sandbox/synthetic
+ALT-2023-00375,2023-09-06,-55.392402,-3.963433,312.14,agro_ilegal,PA,,,APA Estadual Tapajós,0.852,CRÍTICO,Amazônia,6c9c7fb98a4838a3,sandbox/synthetic
+ALT-2023-00072,2023-12-08,-52.636581,-5.272088,304.14,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,010f6cd1a0f19fc4,sandbox/synthetic
+ALT-2023-00203,2023-08-11,-55.592791,-3.306104,302.82,agro_ilegal,PA,,,APA Estadual Tapajós,0.821,CRÍTICO,Amazônia,176348b403dcadd6,sandbox/synthetic
+ALT-2023-00456,2023-08-14,-51.806891,-5.773047,302.4,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,c51a1334f443afc2,sandbox/synthetic
+ALT-2023-00473,2023-08-06,-51.198276,-5.512637,298.11,grilagem_agro,PA,,,APA Triunfo do Xingu,0.792,CRÍTICO,Amazônia,60e36f53688c1702,sandbox/synthetic
+ALT-2023-00427,2023-06-23,-52.054023,-6.298204,293.8,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,136f82e2a244465d,sandbox/synthetic
+ALT-2023-00280,2023-09-17,-55.589274,-4.893454,292.31,agro_ilegal,PA,,,APA Estadual Tapajós,0.871,CRÍTICO,Amazônia,f09e988b0181593c,sandbox/synthetic
+ALT-2023-00324,2023-05-18,-56.15039,-4.553064,287.63,agro_ilegal,PA,,,APA Estadual Tapajós,0.753,CRÍTICO,Amazônia,73292288324c28e8,sandbox/synthetic
+ALT-2023-00277,2023-10-06,-51.885524,-6.301518,285.01,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,63798b4663936047,sandbox/synthetic
+ALT-2023-00248,2023-05-08,-52.096522,-7.153394,282.2,grilagem_agro,PA,,Kayapó,,0.899,CRÍTICO,Amazônia,9441f5ee7b737f90,sandbox/synthetic
+ALT-2023-00370,2023-11-20,-54.383698,-7.96925,275.51,agro_ilegal,PA,,Kayapó,,0.824,CRÍTICO,Amazônia,b5d4a32c01ec9f04,sandbox/synthetic
+ALT-2023-00115,2023-09-23,-55.631604,-4.88684,275.32,agro_ilegal,PA,,,APA Estadual Tapajós,0.816,CRÍTICO,Amazônia,9267611fd133999c,sandbox/synthetic
+ALT-2023-00215,2023-08-09,-54.721289,-4.778313,265.9,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,88d8837000724a6c,sandbox/synthetic
+ALT-2023-00459,2023-08-23,-52.55683,-7.09143,265.7,grilagem_agro,PA,,Kayapó,,0.881,CRÍTICO,Amazônia,b0b1f6ff8c2aa2f1,sandbox/synthetic
+ALT-2023-00174,2023-10-25,-45.498114,-4.452417,265.51,soja_ilegal,MA,,Arariboia,,0.752,CRÍTICO,Amazônia,37afbdf4cb70e35a,sandbox/synthetic
+ALT-2023-00498,2023-09-13,-55.835913,-3.873452,262.77,agro_ilegal,PA,,,APA Estadual Tapajós,0.803,CRÍTICO,Amazônia,6e4a994134a38e4b,sandbox/synthetic
+ALT-2023-00323,2023-06-18,-54.81592,-7.770577,260.03,agro_ilegal,PA,,Kayapó,,0.889,CRÍTICO,Amazônia,fb121eeec18c8d84,sandbox/synthetic
+ALT-2023-00047,2023-04-11,-51.483481,-4.689419,256.96,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,b96e24b35fd146d6,sandbox/synthetic
+ALT-2023-00451,2023-12-18,-52.04232,-6.80046,254.26,grilagem_agro,PA,,Kayapó,,0.893,CRÍTICO,Amazônia,1a8f83c91cfc04f4,sandbox/synthetic
+ALT-2023-00107,2023-08-15,-52.144713,-5.129216,253.34,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,aa80da3a410670ee,sandbox/synthetic
+ALT-2023-00220,2023-05-12,-51.981862,-5.210497,252.0,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,34a1f52e554f0e89,sandbox/synthetic
+ALT-2023-00188,2023-05-08,-54.733861,-6.39913,251.26,agro_ilegal,PA,,Kayapó,,0.836,CRÍTICO,Amazônia,01ed98bde1e03d7e,sandbox/synthetic
+ALT-2023-00099,2023-07-24,-54.702048,-7.234706,251.19,agro_ilegal,PA,,Kayapó,,0.907,CRÍTICO,Amazônia,4be446bb31295c3d,sandbox/synthetic
+ALT-2023-00414,2023-09-10,-45.571079,-3.987836,248.78,soja_ilegal,MA,,Arariboia,,0.836,CRÍTICO,Amazônia,303d009a3eca9dcd,sandbox/synthetic
+ALT-2023-00093,2023-10-04,-54.40768,-4.035254,247.36,agro_ilegal,PA,,Kayapó,,0.872,CRÍTICO,Amazônia,7dfba957f7610bf2,sandbox/synthetic
+ALT-2023-00336,2023-04-05,-51.865425,-7.292116,246.72,grilagem_agro,PA,,Kayapó,,0.772,CRÍTICO,Amazônia,6e42f44b5cf61ebb,sandbox/synthetic
+ALT-2023-00407,2023-07-27,-45.187698,-4.331011,246.46,soja_ilegal,MA,,Arariboia,,0.797,CRÍTICO,Amazônia,b39708e90124f58d,sandbox/synthetic
+ALT-2023-00296,2023-06-26,-52.509502,-5.808838,244.2,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,4fdd2e26846309e3,sandbox/synthetic
+ALT-2023-00105,2023-07-24,-56.234608,-3.190738,241.99,agro_ilegal,PA,,,APA Estadual Tapajós,0.794,CRÍTICO,Amazônia,a8aad8d2a0303bd7,sandbox/synthetic
+ALT-2023-00158,2023-08-08,-55.66483,-4.701468,239.84,agro_ilegal,PA,,,APA Estadual Tapajós,0.843,CRÍTICO,Amazônia,78f9094c5724b863,sandbox/synthetic
+ALT-2023-00246,2023-08-20,-52.060381,-5.934825,237.67,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,ba49d1be704c28f9,sandbox/synthetic
+ALT-2023-00450,2023-08-20,-54.658993,-3.435022,229.51,agro_ilegal,PA,,,APA Estadual Tapajós,0.843,CRÍTICO,Amazônia,79a6058cd03a4229,sandbox/synthetic
+ALT-2023-00332,2023-06-16,-46.075759,-4.511601,221.92,soja_ilegal,MA,,Arariboia,,0.841,CRÍTICO,Amazônia,7799c5241132415e,sandbox/synthetic
+ALT-2023-00457,2023-07-21,-46.188346,-4.695397,216.1,soja_ilegal,MA,,Arariboia,,0.836,CRÍTICO,Amazônia,c5267045b3923911,sandbox/synthetic
+ALT-2023-00442,2023-07-06,-55.199118,-4.661351,214.36,agro_ilegal,PA,,,APA Estadual Tapajós,0.752,CRÍTICO,Amazônia,bb821150c699eaeb,sandbox/synthetic
+ALT-2023-00452,2023-07-12,-54.907503,-3.282563,209.74,agro_ilegal,PA,,,APA Estadual Tapajós,0.898,CRÍTICO,Amazônia,6ff32852e895fa9f,sandbox/synthetic
+ALT-2023-00481,2023-08-02,-51.758825,-4.334377,209.27,grilagem_agro,PA,,Kayapó,,0.926,CRÍTICO,Amazônia,8180db034f7ec494,sandbox/synthetic
+ALT-2023-00065,2023-10-24,-52.045388,-7.584948,208.24,grilagem_agro,PA,,Kayapó,,0.951,CRÍTICO,Amazônia,226788f47eb01ee4,sandbox/synthetic
+ALT-2023-00176,2023-09-14,-54.849349,-7.009765,206.09,agro_ilegal,PA,,Kayapó,,0.891,CRÍTICO,Amazônia,dfffb02b24489542,sandbox/synthetic
+ALT-2023-00086,2023-01-19,-51.670875,-7.370805,202.43,grilagem_agro,PA,,Kayapó,,0.823,CRÍTICO,Amazônia,9b1efae816671c9d,sandbox/synthetic
+ALT-2023-00319,2023-10-15,-54.735828,-5.478208,200.45,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,96854996a905d46e,sandbox/synthetic
+ALT-2023-00431,2023-03-03,-51.289128,-5.539515,192.68,grilagem_agro,PA,,,APA Triunfo do Xingu,0.751,CRÍTICO,Amazônia,6993c4fa843f7ece,sandbox/synthetic
+ALT-2023-00276,2023-06-23,-45.227065,-4.76071,191.84,soja_ilegal,MA,,Arariboia,,0.769,CRÍTICO,Amazônia,cb3655fe7dd5b69d,sandbox/synthetic
+ALT-2023-00059,2023-10-23,-50.771169,-4.854736,189.12,grilagem_agro,PA,,Trincheira Bacajá,,0.9,CRÍTICO,Amazônia,7560a54f1c6d237d,sandbox/synthetic
+ALT-2023-00056,2023-02-12,-52.159304,-5.958558,187.94,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,2f547827b60f6967,sandbox/synthetic
+ALT-2023-00038,2023-09-09,-51.711552,-4.86652,187.37,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,ed2c3497b4df0ef3,sandbox/synthetic
+ALT-2023-00057,2023-08-17,-55.037001,-4.546862,180.31,agro_ilegal,PA,,,APA Estadual Tapajós,0.832,CRÍTICO,Amazônia,d9df98eadef4b10c,sandbox/synthetic
+ALT-2023-00012,2023-09-11,-52.72151,-4.534352,174.1,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,04cdbf3825f7462c,sandbox/synthetic
+ALT-2023-00100,2023-04-20,-51.818418,-4.838832,173.85,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,3a114365813930fb,sandbox/synthetic
+ALT-2023-00078,2023-07-20,-55.430688,-5.471775,172.19,agro_ilegal,PA,,,APA Estadual Tapajós,0.825,CRÍTICO,Amazônia,b697c26513b7deda,sandbox/synthetic
+ALT-2023-00098,2023-10-27,-54.730092,-6.085806,170.41,agro_ilegal,PA,,Kayapó,,0.952,CRÍTICO,Amazônia,073b882d8735de1e,sandbox/synthetic
+ALT-2023-00104,2023-05-10,-54.844549,-6.443227,169.65,agro_ilegal,PA,,Kayapó,,0.82,CRÍTICO,Amazônia,1cdb8a6321bbe48f,sandbox/synthetic
+ALT-2023-00011,2023-07-05,-52.173708,-6.953757,167.17,grilagem_agro,PA,,Kayapó,,0.945,CRÍTICO,Amazônia,a9da7ea216a532b0,sandbox/synthetic
+ALT-2023-00330,2023-08-22,-51.284085,-5.497332,166.53,grilagem_agro,PA,,,APA Triunfo do Xingu,0.806,CRÍTICO,Amazônia,5e632052a7b72733,sandbox/synthetic
+ALT-2023-00003,2023-12-13,-54.773531,-4.345747,166.42,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,b89e65a96c273a45,sandbox/synthetic
+ALT-2023-00263,2023-09-10,-51.000704,-6.025291,165.54,grilagem_agro,PA,,,APA Triunfo do Xingu,0.855,CRÍTICO,Amazônia,5daaa6a9877647ca,sandbox/synthetic
+ALT-2023-00394,2023-09-25,-54.545799,-5.075035,164.1,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,d32b499b4ad6a71f,sandbox/synthetic
+ALT-2023-00211,2023-05-23,-52.073939,-5.615198,163.0,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,5d58b9e5ba0161a4,sandbox/synthetic
+ALT-2023-00447,2023-09-24,-51.213424,-5.150509,156.48,grilagem_agro,PA,,,APA Triunfo do Xingu,0.841,CRÍTICO,Amazônia,9c10edc2ab4d1bba,sandbox/synthetic
+ALT-2023-00004,2023-12-25,-52.288573,-5.022524,154.31,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,80a5ae9b24e81382,sandbox/synthetic
+ALT-2023-00454,2023-10-15,-51.729526,-6.86955,152.3,grilagem_agro,PA,,Kayapó,,0.93,CRÍTICO,Amazônia,e73ef23d7735b592,sandbox/synthetic
+ALT-2023-00262,2023-06-02,-52.160173,-5.662173,150.57,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,8c39d5ef0430483d,sandbox/synthetic
+ALT-2023-00297,2023-08-21,-55.749099,-4.841326,149.42,agro_ilegal,PA,,,APA Estadual Tapajós,0.854,CRÍTICO,Amazônia,e2a531e0c480535b,sandbox/synthetic
+ALT-2023-00382,2023-03-23,-52.392338,-7.33508,149.38,grilagem_agro,PA,,Kayapó,,0.846,CRÍTICO,Amazônia,f07ecf6b57116fa3,sandbox/synthetic
+ALT-2023-00482,2023-07-12,-55.678465,-4.483497,147.0,agro_ilegal,PA,,,APA Estadual Tapajós,0.755,CRÍTICO,Amazônia,2a3d903100691dca,sandbox/synthetic
+ALT-2023-00359,2023-09-15,-54.95914,-4.78766,146.93,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,8c2d08c95843c1bf,sandbox/synthetic
+ALT-2023-00316,2023-07-05,-55.57674,-3.862544,144.41,agro_ilegal,PA,,,APA Estadual Tapajós,0.752,CRÍTICO,Amazônia,917a7bceed5c8c43,sandbox/synthetic
+ALT-2023-00490,2023-09-03,-46.357293,-4.26856,141.47,soja_ilegal,MA,,Arariboia,,0.767,CRÍTICO,Amazônia,bfc040f25ef34537,sandbox/synthetic
+ALT-2023-00377,2023-10-26,-54.402399,-6.35295,140.1,agro_ilegal,PA,,Kayapó,,0.895,CRÍTICO,Amazônia,7eb6431f64a5ae04,sandbox/synthetic
+ALT-2023-00172,2023-07-06,-51.61561,-4.765019,134.54,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,9624e59f56059ae0,sandbox/synthetic
+ALT-2023-00438,2023-02-08,-54.92604,-7.767491,131.86,agro_ilegal,PA,,Kayapó,,0.827,CRÍTICO,Amazônia,2a570411a488738d,sandbox/synthetic
+ALT-2023-00293,2023-04-01,-52.836082,-7.064437,130.0,grilagem_agro,PA,,Kayapó,,0.782,CRÍTICO,Amazônia,dd1e23f7ad64f980,sandbox/synthetic
+ALT-2023-00150,2023-08-18,-51.551285,-5.95558,127.38,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,44803c7d4781af74,sandbox/synthetic
+ALT-2023-00391,2023-08-24,-51.907281,-5.904452,125.65,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,d14f8e2e22bd6de2,sandbox/synthetic
+ALT-2023-00497,2023-12-13,-51.335712,-5.10603,125.01,grilagem_agro,PA,,,APA Triunfo do Xingu,0.779,CRÍTICO,Amazônia,297aa77e5ee475c2,sandbox/synthetic
+ALT-2023-00193,2023-10-18,-56.000864,-5.406912,123.45,agro_ilegal,PA,,,APA Estadual Tapajós,0.774,CRÍTICO,Amazônia,bebecbdf6d8f96dd,sandbox/synthetic
+ALT-2023-00360,2023-02-09,-51.275244,-4.306009,123.23,grilagem_agro,PA,,Trincheira Bacajá,,0.809,CRÍTICO,Amazônia,917a76fffdbeb34f,sandbox/synthetic
+ALT-2023-00254,2023-12-05,-50.822775,-4.666293,119.23,grilagem_agro,PA,,Trincheira Bacajá,,0.771,CRÍTICO,Amazônia,ea4fbee1e76a6e78,sandbox/synthetic
+ALT-2023-00002,2023-07-21,-51.525066,-5.342956,112.92,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,e3df25fa13fc409f,sandbox/synthetic
+ALT-2023-00388,2023-06-11,-54.694893,-7.998484,111.17,agro_ilegal,PA,,Kayapó,,0.929,CRÍTICO,Amazônia,63208cb0a9ffa819,sandbox/synthetic
+ALT-2023-00085,2023-03-25,-51.948378,-7.17659,107.82,grilagem_agro,PA,,Kayapó,,0.795,CRÍTICO,Amazônia,b59236ab4b625b4c,sandbox/synthetic
+ALT-2023-00166,2023-09-20,-51.748547,-7.448054,107.31,grilagem_agro,PA,,Kayapó,,0.99,CRÍTICO,Amazônia,9dba80f971a7a3ab,sandbox/synthetic
+ALT-2023-00432,2023-09-05,-50.715987,-4.820461,106.33,grilagem_agro,PA,,Trincheira Bacajá,,0.975,CRÍTICO,Amazônia,721740ea7e9e908b,sandbox/synthetic
+ALT-2023-00143,2023-08-13,-51.624813,-6.934781,106.28,grilagem_agro,PA,,Kayapó,,0.882,CRÍTICO,Amazônia,21901bd3a9f7fc7a,sandbox/synthetic
+ALT-2023-00084,2023-05-18,-53.103848,-7.347475,102.79,grilagem_agro,PA,,Kayapó,,0.818,CRÍTICO,Amazônia,1b85978091d4b23f,sandbox/synthetic
+ALT-2023-00018,2023-04-13,-51.664414,-4.989715,96.34,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,0.966,CRÍTICO,Amazônia,ce9a243dcfb4d0d1,sandbox/synthetic
+ALT-2023-00245,2023-08-05,-54.863198,-4.063851,91.51,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,b5dc1ccb2f40d2f7,sandbox/synthetic
+ALT-2023-00282,2023-11-27,-51.949607,-6.093731,90.87,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,0.98,CRÍTICO,Amazônia,dd0b497d784e26ef,sandbox/synthetic
+ALT-2023-00212,2023-07-23,-51.165761,-4.985449,89.18,grilagem_agro,PA,,Trincheira Bacajá,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,bbecbcd20569df25,sandbox/synthetic
+ALT-2023-00351,2023-09-21,-54.597898,-4.424555,85.4,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,dd7ab1f4d142d140,sandbox/synthetic
+ALT-2023-00480,2023-06-08,-51.726047,-5.13915,81.3,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,e8ce0f3b52137ad0,sandbox/synthetic
+ALT-2023-00121,2023-08-09,-52.146323,-5.572499,80.53,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,fd9f446493283777,sandbox/synthetic
+ALT-2023-00095,2023-06-20,-54.640783,-5.535483,79.42,agro_ilegal,PA,,Kayapó,,0.794,CRÍTICO,Amazônia,cdef4b79696c505c,sandbox/synthetic
+ALT-2023-00074,2023-10-23,-55.765494,-4.344445,77.14,agro_ilegal,PA,,,APA Estadual Tapajós,0.77,CRÍTICO,Amazônia,32b1cc5b61927113,sandbox/synthetic
+ALT-2023-00479,2023-09-09,-51.56649,-5.186532,72.17,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,f57b26d8f8bcbf31,sandbox/synthetic
+ALT-2023-00287,2023-08-05,-55.920559,-4.784949,66.87,agro_ilegal,PA,,,APA Estadual Tapajós,0.774,CRÍTICO,Amazônia,052f721a35998b89,sandbox/synthetic
+ALT-2023-00069,2023-09-15,-52.319368,-7.425649,66.07,grilagem_agro,PA,,Kayapó,,0.843,CRÍTICO,Amazônia,ef36098b64ac599a,sandbox/synthetic
+ALT-2023-00087,2023-06-17,-51.742632,-4.995625,63.63,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,1572ab617cf26303,sandbox/synthetic
+ALT-2023-00034,2023-11-07,-52.735215,-4.947074,50.9,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,a6714aad344ed6ff,sandbox/synthetic
+ALT-2023-00270,2023-09-25,-51.995304,-6.515891,46.45,grilagem_agro,PA,,Kayapó,,0.888,CRÍTICO,Amazônia,ac8401dd61eb3fdf,sandbox/synthetic
+ALT-2023-00269,2023-08-18,-51.982462,-5.885521,28.8,grilagem_agro,PA,,Kayapó,APA Triunfo do Xingu,1.0,CRÍTICO,Amazônia,a97d8a62ffc17f79,sandbox/synthetic
+ALT-2023-00165,2023-12-12,-54.639495,-5.224276,18.53,agro_ilegal,PA,,Kayapó,APA Estadual Tapajós,1.0,CRÍTICO,Amazônia,ac2a7e59e7dca888,sandbox/synthetic

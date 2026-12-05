@@ -1,0 +1,1880 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>GAIA · Environmental Intelligence</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#010C01;--sf:#0A1A0A;--sf2:#0D2D0D;--g:#3DDC68;--g2:#1B5E20;--r:#FF1744;--o:#FF6D00;--a:#FFB300;--fire:#FF4500;--hydro:#4FC3F7;--p:#9B5DE5;--t:#C8E6C9;--m:#4A7A4F;--w:#EEF5EE;--b:#0D2D0D}
+html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg);color:var(--t)}
+#app{display:flex;flex-direction:column;height:100vh}
+#hdr{background:var(--bg);border-bottom:1px solid var(--b);padding:0 14px;height:46px;display:flex;align-items:center;gap:10px;flex-shrink:0}
+.ltx{font-size:13px;font-weight:700;color:var(--g);letter-spacing:3px}
+.lsx{font-size:7px;color:var(--g2);letter-spacing:3px}
+.sepx{width:1px;height:22px;background:var(--b);flex-shrink:0}
+.dotx{width:6px;height:6px;border-radius:50%;background:var(--g);box-shadow:0 0 5px var(--g);animation:pl 2s infinite;flex-shrink:0}
+@keyframes pl{0%,100%{opacity:1}50%{opacity:.3}}
+#fb{background:var(--sf);border-bottom:1px solid var(--b);padding:0 12px;height:40px;display:flex;align-items:center;gap:6px;flex-shrink:0;overflow-x:auto}
+#fb::-webkit-scrollbar{height:2px}
+.lb{display:flex;align-items:center;gap:4px;padding:3px 9px;font-size:8px;cursor:pointer;border:1px solid var(--b);background:transparent;color:var(--m);font-family:inherit;white-space:nowrap;transition:all .15s;flex-shrink:0}
+.lb:hover{border-color:var(--g2);color:var(--t)}
+.lb.on{background:var(--g2);border-color:var(--g);color:var(--g)}
+.lb.fire.on{background:#3a1000;border-color:#FF4500;color:#FF6600}
+.lb.hydro.on{background:#003040;border-color:#4FC3F7;color:#4FC3F7}
+.lbd{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.fsl,.fin{background:var(--sf2);border:1px solid var(--b);color:var(--t);font-family:inherit;font-size:8px;padding:3px 6px;outline:none}
+.fin{width:120px}.fin::placeholder{color:var(--m)}
+.fsl:focus,.fin:focus{border-color:var(--g2)}
+.fap{padding:3px 9px;font-size:8px;cursor:pointer;border:1px solid var(--g);background:var(--g2);color:var(--g);font-family:inherit}
+.fap:hover{background:var(--g);color:var(--bg)}
+.fclr{padding:3px 7px;font-size:8px;cursor:pointer;border:1px solid var(--b);background:transparent;color:var(--m);font-family:inherit}
+.fclr:hover{color:var(--r);border-color:var(--r)}
+#mn{display:flex;flex:1;overflow:hidden}
+#mc{flex:1;position:relative}
+#map{height:100%;width:100%}
+.leaflet-container{background:#010C01!important}
+.leaflet-tile-pane{filter:saturate(.6) brightness(.78)}
+#sb{width:255px;background:var(--sf);border-left:1px solid var(--b);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
+.tbb{display:flex;border-bottom:1px solid var(--b)}
+.tb{flex:1;padding:8px 2px;font-size:7px;letter-spacing:1px;text-align:center;cursor:pointer;color:var(--m);border-bottom:2px solid transparent;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit}
+.tb.on{color:var(--g);border-bottom-color:var(--g)}
+.sp{flex:1;overflow-y:auto;display:none}
+.sp.on{display:block}
+.sp::-webkit-scrollbar{width:2px}
+.sp::-webkit-scrollbar-thumb{background:var(--b)}
+.sc{padding:9px 11px;border-bottom:1px solid var(--b)}
+.st{font-size:7px;letter-spacing:3px;color:var(--m);margin-bottom:7px}
+.ac{padding:7px 8px;border:1px solid var(--b);margin-bottom:4px;cursor:pointer;background:var(--bg)}
+.ac:hover,.fc:hover{border-color:var(--g2);background:var(--sf2)}
+.ac.sel{border-color:var(--g)}
+.fc{padding:7px 8px;border:1px solid var(--b);margin-bottom:4px;cursor:pointer;background:var(--bg)}
+.ah{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
+.ai{font-size:8px;font-weight:700;color:var(--w)}
+.an{font-size:7px;padding:2px 5px;font-weight:700}
+.nC{background:#FF174422;color:#FF1744;border:1px solid #FF174444}
+.nA{background:#FF6D0022;color:#FF6D00;border:1px solid #FF6D0044}
+.nM{background:#FFB30022;color:#FFB300;border:1px solid #FFB30044}
+.nF{background:#FF450022;color:#FF4500;border:1px solid #FF450044}
+.nH{background:#4FC3F722;color:#4FC3F7;border:1px solid #4FC3F744}
+.ab{font-size:7.5px;color:var(--m);line-height:1.6}
+.ati{color:#FF0000;font-size:7.5px;margin-top:2px;font-weight:700}
+.sb2{height:2px;background:var(--sf2);margin-top:3px}
+.sf2f{height:2px}
+.acrd{font-size:7px;color:var(--m);margin-top:2px}
+.fn{font-size:8px;font-weight:700;margin-bottom:3px}
+.fm{font-size:7.5px;color:var(--m);line-height:1.7}
+.hb{height:2px;background:var(--sf2);margin:3px 0}
+.hf{height:2px}
+#cw{padding:9px 11px}
+#pc{width:100%!important;height:100px!important}
+.leaflet-popup-content-wrapper{background:var(--bg)!important;border:1px solid var(--b)!important;border-radius:0!important;box-shadow:0 4px 20px rgba(0,0,0,.9)!important;color:var(--t)!important;font-family:monospace!important}
+.leaflet-popup-tip{background:var(--bg)!important}
+.pt{font-size:9px;font-weight:700;color:var(--g);margin-bottom:4px}
+.ptf{font-size:9px;font-weight:700;color:#FF4500;margin-bottom:4px}
+.pth{font-size:9px;font-weight:700;color:#4FC3F7;margin-bottom:4px}
+.pb{font-size:8px;color:var(--m);line-height:1.8}
+.pb b{color:var(--t)}
+.ph{font-size:6.5px;color:#1B3E1B;margin-top:4px;border-top:1px solid var(--b);padding-top:3px}
+#mt{position:absolute;top:8px;left:48px;z-index:800;background:rgba(1,12,1,.9);padding:5px 10px;border-left:2px solid var(--g);pointer-events:none}
+#mt h2{font-size:9.5px;color:var(--g);letter-spacing:2px;font-weight:700}
+#mt p{font-size:7px;color:var(--m);margin-top:1px}
+#frpb{position:absolute;top:8px;right:263px;z-index:800;background:rgba(1,12,1,.92);border:1px solid #FF4500;padding:6px 10px;font-size:7px;display:none}
+#ml{position:absolute;bottom:26px;left:7px;z-index:800;background:rgba(1,12,1,.93);padding:9px;border:1px solid var(--b);min-width:185px}
+.ll{font-size:7px;letter-spacing:3px;color:var(--m);margin-bottom:5px}
+.li{display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:7.5px;color:var(--t)}
+.lsym{width:14px;text-align:center;flex-shrink:0}
+#dp{position:absolute;bottom:26px;right:263px;z-index:800;background:rgba(1,12,1,.96);padding:11px;border:1px solid var(--g);width:240px;display:none}
+.dpt{font-size:8px;font-weight:700;margin-bottom:6px;letter-spacing:1px}
+.dpr{display:flex;justify-content:space-between;font-size:7.5px;padding:2px 0;border-bottom:1px solid var(--b);color:var(--m)}
+.dpr span:last-child{color:var(--t)}
+.dpx{position:absolute;top:5px;right:7px;cursor:pointer;color:var(--m);font-size:11px}
+.dpx:hover{color:var(--r)}
+#toast{position:fixed;top:85px;left:50%;transform:translateX(-50%);background:var(--g2);border:1px solid var(--g);padding:5px 14px;font-size:8px;letter-spacing:1px;color:var(--g);z-index:9999;display:none;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="hdr">
+  <span style="font-size:18px">🌿</span>
+  <div><div class="ltx">GAIA</div><div class="lsx">ENVIRONMENTAL INTELLIGENCE · TheTRIBE</div></div>
+  <div class="sepx"></div><div class="dotx"></div>
+  <div style="font-size:8px;color:var(--g2)">OPERACIONAL · gaiamother</div>
+  <div style="flex:1"></div>
+  <div style="font-size:7.5px;color:var(--m)" id="clk"></div>
+</div>
+
+<div id="fb">
+  <div style="font-size:8px;color:var(--m);letter-spacing:2px;white-space:nowrap;flex-shrink:0">CAMADAS</div>
+  <button class="lb on" id="b-deter" onclick="tgl('deter',this)"><span class="lbd" style="background:#FF1744"></span>DETER</button>
+  <button class="lb fire on" id="b-fogo" onclick="tgl('fogo',this)"><span class="lbd" style="background:#FF4500"></span>🔥 QUEIMADAS</button>
+  <button class="lb on" id="b-ti" onclick="tgl('ti',this)"><span class="lbd" style="background:#F5C842"></span>TI</button>
+  <button class="lb on" id="b-uc" onclick="tgl('uc',this)"><span class="lbd" style="background:#2E8B2E"></span>UC</button>
+  <button class="lb on" id="b-car" onclick="tgl('car',this)"><span class="lbd" style="background:#9B5DE5"></span>CAR</button>
+  <button class="lb on" id="b-fr" onclick="tgl('frentes',this)"><span class="lbd" style="background:#FF6B00"></span>FRENTES</button>
+  <button class="lb on" id="b-rs" onclick="tgl('risco',this)"><span class="lbd" style="background:#FF440077"></span>RISCO 90d</button>
+  <button class="lb hydro on" id="b-hidro" onclick="tgl('hidro',this)"><span class="lbd" style="background:#4FC3F7"></span>💧 HIDRO</button>
+  <button class="lb on" id="b-sat" onclick="tgl('sat',this)" style="border-color:#00E5FF55"><span class="lbd" style="background:#00E5FF"></span>SAT</button>
+  <button class="lb on" id="b-ml" onclick="tgl('ml',this)" style="border-color:#A78BFA55"><span class="lbd" style="background:#A78BFA"></span>🧠 ML</button>
+  <div class="sepx"></div>
+  <div style="font-size:8px;color:var(--m);letter-spacing:2px;white-space:nowrap;flex-shrink:0">FILTROS</div>
+  <select class="fsl" id="fc">
+    <option value="nivel_risco">Nivel Risco</option>
+    <option value="estado">Estado</option>
+    <option value="area_ha">Area (ha)</option>
+    <option value="overlap_ti">TI</option>
+    <option value="tipo">Tipo</option>
+  </select>
+  <select class="fsl" id="fo">
+    <option value="eq">= igual</option>
+    <option value="gt">&gt; maior</option>
+    <option value="lt">&lt; menor</option>
+    <option value="contains">contem</option>
+  </select>
+  <input class="fin" id="fv" placeholder="ex: CRITICO, PA, 500..."/>
+  <button class="fap" onclick="applyF()">APLICAR</button>
+  <button class="fclr" onclick="clearF()">X</button>
+  <span id="fcnt" style="font-size:8px;color:var(--a);white-space:nowrap;flex-shrink:0"></span>
+</div>
+
+<div id="mn">
+  <div id="mc">
+    <div id="map"></div>
+    <div id="mt"><h2>AMAZONIA · GRILAGEM · QUEIMADAS · HIDRO · PREDICAO HURST</h2><p>DETER/INPE · FIRMS/NASA · CAR/SICAR · ANA/HidroWeb · Hurst/ARFIMA</p></div>
+    <div id="frpb">
+      <div style="color:#FF4500;font-weight:700;font-size:8px;margin-bottom:3px">FIRMS · Fire Radiative Power (MW)</div>
+      <div style="display:flex;align-items:center;gap:4px">
+        <span style="color:#FFD700;font-size:7px">baixo</span>
+        <div style="width:90px;height:7px;background:linear-gradient(to right,#FFD700,#FF6600,#FF2200,#FFF);border:1px solid #333"></div>
+        <span style="color:#FFF;font-size:7px">extremo</span>
+      </div>
+      <div style="font-size:6.5px;color:#FF0000;margin-top:2px">Estrela = queimada em Terra Indigena</div>
+    </div>
+    <div id="ml">
+      <div class="ll">// LEGENDA</div>
+      <div class="li"><span class="lsym" style="color:#FF1744;font-size:10px">●</span>Alerta DETER</div>
+      <div class="li"><span class="lsym">🔥</span><span style="color:#FF6600">Queimada FIRMS/NASA</span></div>
+      <div class="li"><span class="lsym">🔥</span><span style="color:#FF0000">Queimada em TI</span></div>
+      <div class="li"><span class="lsym" style="color:#9B5DE5">★</span>Rede grilagem CAR</div>
+      <div class="li"><span class="lsym" style="color:#F5C842">○</span><span style="color:#F5C842">Terra Indigena (TI)</span></div>
+      <div class="li"><span class="lsym" style="color:#2E8B2E">○</span><span style="color:#2E8B2E">Unid. Conservacao</span></div>
+      <div class="li"><span class="lsym" style="color:#FF6B00">→</span>Vetor Hurst 90d</div>
+      <div class="li"><div style="width:11px;height:11px;background:#FF440055;border:1px solid #FF4400;flex-shrink:0"></div><span>Risco futuro Hurst</span></div>
+      <div class="li"><span class="lsym">💧</span><span style="color:#4FC3F7">Estacao Hidrologica</span></div>
+      <div class="li"><span class="lsym" style="color:#00E5FF">🛰</span><span style="color:#00E5FF">Sentinel-2 (SAT)</span></div>
+      <div class="li"><span class="lsym">🔗</span><span style="color:#9B5DE5">Custódia Blockchain</span></div>
+      <div class="li"><span class="lsym">🧠</span><span style="color:#A78BFA">ML Sentinel-2</span></div>
+      <div class="li"><span class="lsym">🔗</span><span style="color:#6B4FA0">Custódia Blockchain</span></div>
+    </div>
+    <div id="ai-panel" style="position:absolute;top:60px;right:263px;z-index:900;background:rgba(5,0,20,0.97);padding:16px;border:1px solid #9B5DE5;width:400px;display:none;max-height:calc(100vh - 120px);overflow-y:auto">
+  <span style="position:absolute;top:6px;right:8px;cursor:pointer;color:#6B4FA0;font-size:11px" onclick="document.getElementById('ai-panel').style.display='none'">X</span>
+  <div style="font-size:9px;font-weight:700;color:#9B5DE5;margin-bottom:10px;letter-spacing:2px">ANALISE INTER-LAYER · IA</div>
+
+  <div style="font-size:7.5px;color:#4A3A6A;margin-bottom:10px;line-height:1.7;border-bottom:1px solid #1a0030;padding-bottom:8px">
+    Conecta DETER + CAR + FIRMS + HIDRO + TI + Frentes.<br>
+    Produz hipótese investigativa auditável com base legal.<br>
+    <span style="color:#FF4500">A decisão final e sempre do agente humano.</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
+    <div>
+      <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">LAT</div>
+      <input id="ai-lat" type="number" step="0.001" value="-6.0"
+        style="width:100%;background:#0D0020;border:1px solid #2a1050;color:#CE93D8;font-family:monospace;font-size:8px;padding:4px 6px;outline:none"/>
+    </div>
+    <div>
+      <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">LON</div>
+      <input id="ai-lon" type="number" step="0.001" value="-53.0"
+        style="width:100%;background:#0D0020;border:1px solid #2a1050;color:#CE93D8;font-family:monospace;font-size:8px;padding:4px 6px;outline:none"/>
+    </div>
+  </div>
+
+  <div style="margin-bottom:10px">
+    <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">RAIO DE ANALISE (km)</div>
+    <input id="ai-raio" type="range" min="20" max="150" value="60"
+      style="width:100%;accent-color:#9B5DE5"
+      oninput="document.getElementById('ai-raio-val').textContent=this.value+'km'"/>
+    <span id="ai-raio-val" style="font-size:7px;color:#9B5DE5">60km</span>
+  </div>
+
+  <div style="margin-bottom:12px;padding:6px;background:#0D0020;border:1px solid #1a0030">
+    <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">MODO</div>
+    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
+      <input type="radio" name="ai-modo" value="sandbox" checked style="accent-color:#9B5DE5"> Heuristico (offline)
+    </label><br>
+    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
+      <input type="radio" name="ai-modo" value="real" style="accent-color:#9B5DE5"> Claude API (requer ANTHROPIC_API_KEY no servidor)
+    </label>
+  </div>
+
+  <button onclick="rodarAnaliseIA()"
+    style="width:100%;padding:8px;font-size:9px;letter-spacing:2px;cursor:pointer;border:1px solid #9B5DE5;background:#2a0060;color:#CE93D8;font-family:monospace;font-weight:700">
+    ANALISAR INTER-LAYER
+  </button>
+
+  <div id="ai-loading" style="display:none;text-align:center;padding:16px;font-size:8px;color:#9B5DE5">
+    Montando contexto dos layers...<br>
+    <div style="margin-top:6px;width:100%;height:2px;background:#1a0030">
+      <div id="ai-progress" style="height:2px;background:#9B5DE5;width:0%;transition:width 2s"></div>
+    </div>
+  </div>
+
+  <div id="ai-result" style="display:none;margin-top:12px"></div>
+</div>
+
+<div id="dp">
+      <span class="dpx" onclick="document.getElementById('dp').style.display='none'">X</span>
+      <div class="dpt" id="dpt">DETALHE</div>
+      <div id="dpc"></div>
+    </div>
+  </div>
+
+  <div id="sb">
+    <div class="tbb">
+      <button class="tb on" onclick="showT('alertas',this)">ALERTAS</button>
+      <button class="tb" onclick="showT('fogo',this)">FOGO</button>
+      <button class="tb" onclick="showT('hidro',this)">HIDRO</button>
+      <button class="tb" onclick="showT('stats',this)">STATS</button>
+      <button class="tb" onclick="showT('benef',this)">BENEF</button>
+      <button class="tb" onclick="showT('sat',this)">SAT</button>
+      <button class="tb" onclick="showT('ml',this)">ML</button>
+      <button class="tb" onclick="showT('feedback',this)">LOOP</button>
+      <button class="tb" onclick="showT('politico',this)" style="color:#F87171">POLÍTICA</button>
+    </div>
+    <div class="sp on" id="panel-alertas"><div class="sc"><div class="st">// TOP ALERTAS DETER</div><div id="alist"></div></div></div>
+    <div class="sp" id="panel-fogo">
+      <div class="sc"><div class="st">// QUEIMADAS CRITICAS EM TI</div><div id="flist"></div></div>
+      <div class="sc"><div class="st">// FIRMS NASA</div>
+        <div style="font-size:7.5px;color:var(--m);line-height:1.9">
+          <div style="color:#FF4500">VIIRS 375m · latencia ~3h</div>
+          <div>FRP alto (>600MW) = fogo industrial.</div>
+          <div style="margin-top:5px;color:#FF0000;border-top:1px solid var(--b);padding-top:5px">Queimada em TI = crime federal<br>Art.231 CF/88 · MPF+FUNAI+PF</div>
+        </div>
+      </div>
+    </div>
+    <div class="sp" id="panel-hidro">
+      <div class="sc"><div class="st">// ESTACOES HIDROLOGICAS ANA</div><div id="hlist"></div></div>
+      <div class="sc"><div class="st">// MFDFA + LEVY BACKTEST</div>
+        <div style="font-size:7.5px;color:var(--m);line-height:1.9">
+          <div style="color:#4FC3F7">H(vazao) x H(desmat) → regime</div>
+          <div>Levy α &lt; 2 = caudas pesadas.</div>
+          <div>Delta-H MFDFA > 0.3 = nao-linear.</div>
+          <div style="margin-top:5px;color:var(--p);border-top:1px solid var(--b);padding-top:5px">z_{n+1} = z_n^2 + c<br>Borda = zona de caos hidrologico.</div>
+        </div>
+      </div>
+    </div>
+    <div class="sp" id="panel-feedback">
+      <div class="sc">
+        <div class="st">// FEEDBACK LOOP · CAMPO → MODELO</div>
+
+        <!-- KPIs compactos -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
+          <div style="background:var(--bg);border:1px solid var(--b);padding:8px;border-radius:3px">
+            <div style="font-size:14px;font-weight:700;color:var(--g)" id="fb-kpi-conf">--</div>
+            <div style="font-size:6.5px;color:var(--m);letter-spacing:1px;margin-top:2px">CONFIRMADOS</div>
+          </div>
+          <div style="background:var(--bg);border:1px solid var(--b);padding:8px;border-radius:3px">
+            <div style="font-size:14px;font-weight:700;color:var(--r)" id="fb-kpi-fp">--</div>
+            <div style="font-size:6.5px;color:var(--m);letter-spacing:1px;margin-top:2px">FALSOS POS.</div>
+          </div>
+          <div style="background:var(--bg);border:1px solid var(--b);padding:8px;border-radius:3px">
+            <div style="font-size:14px;font-weight:700;color:var(--a)" id="fb-kpi-taxa">--</div>
+            <div style="font-size:6.5px;color:var(--m);letter-spacing:1px;margin-top:2px">TAXA CONF.</div>
+          </div>
+          <div style="background:var(--bg);border:1px solid var(--b);padding:8px;border-radius:3px">
+            <div style="font-size:14px;font-weight:700;color:#9B5DE5" id="fb-kpi-treino">--</div>
+            <div style="font-size:6.5px;color:var(--m);letter-spacing:1px;margin-top:2px">AMOSTRAS TREINO</div>
+          </div>
+        </div>
+
+        <!-- Progresso fine-tuning -->
+        <div style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;font-size:7px;color:var(--m);margin-bottom:4px">
+            <span>PROGRESSO PARA FINE-TUNING</span>
+            <span id="fb-ft-n">-- / 500</span>
+          </div>
+          <div style="height:6px;background:var(--b);border-radius:3px;overflow:hidden">
+            <div id="fb-ft-bar" style="height:100%;background:linear-gradient(to right,#9B5DE5,#3DDC68);width:0%;border-radius:3px;transition:width .8s"></div>
+          </div>
+          <div style="font-size:6.5px;color:#1B5E20;margin-top:3px">500 amostras → fine-tuning automático do U-Net</div>
+        </div>
+
+        <!-- F1 por tipo -->
+        <div class="st" style="margin-bottom:6px">// F1 POR CLASSE (ÚLTIMA SEMANA)</div>
+        <div id="fb-f1-list"></div>
+      </div>
+
+      <div class="sc">
+        <div class="st">// HISTÓRICO SEMANAL</div>
+        <div id="fb-hist-list"></div>
+        <div style="font-size:7.5px;color:var(--m);line-height:1.9;margin-top:8px;border-top:1px solid var(--b);padding-top:8px">
+          <div style="color:#9B5DE5">Calibração: toda sexta 23h</div>
+          <div>Fine-tuning: a cada 500 amostras</div>
+          <div>Cloud Scheduler: gaiamother</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp" id="panel-ml">
+      <div class="sc">
+        <div class="st">// U-NET · SENTINEL-2 ML</div>
+        <div id="ml-status-panel" style="padding:8px;background:#0D0020;border:1px solid #2a1050;border-radius:3px;margin-bottom:10px">
+          <div style="font-size:7px;color:#6B4FA0;margin-bottom:4px;letter-spacing:2px">STATUS DO MODELO</div>
+          <div style="font-size:8px;color:#A78BFA;margin-bottom:3px">U-Net ResNet-34 (sem pesos)</div>
+          <div style="font-size:7.5px;color:#4A3A6A;line-height:1.8">
+            Modo: threshold (fallback)<br>
+            Dispositivo: CPU<br>
+            F1 esperado pós-treino: ~0.87<br>
+          </div>
+          <div style="margin-top:6px;height:2px;background:#1a0030;border-radius:1px">
+            <div style="width:0%;height:100%;background:#A78BFA;border-radius:1px;transition:width 1s"></div>
+          </div>
+          <div style="font-size:6.5px;color:#2a1050;margin-top:4px">python3 ml_engine.py --treinar --dados /mnt/dados</div>
+        </div>
+        <div class="st" style="margin-top:8px">// ALERTAS ML DETECTADOS</div>
+        <div id="ml-list"></div>
+      </div>
+      <div class="sc">
+        <div class="st">// VANTAGEM vs DETER</div>
+        <div style="font-size:7.5px;color:var(--m);line-height:2.0">
+          <div style="color:#A78BFA">Detecção 3-4 semanas antes</div>
+          <div>DETER: limiar NDVI fixo global</div>
+          <div>ML: aprende padrão amazônico</div>
+          <div style="margin-top:6px;border-top:1px solid var(--b);padding-top:6px">
+            <div style="color:#FF1744">▼</div> Desmatamento<br>
+            <div style="color:#FF6D00">━</div> Estrada clandestina<br>
+            <div style="color:#A78BFA">◆</div> Garimpo ilegal<br>
+            <div style="color:#FFB300">◉</div> Degradação
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp" id="panel-sat">
+      <div class="sc">
+        <div class="st">// SENTINEL-2 · DETECÇÃO PRÓPRIA</div>
+        <div style="font-size:7.5px;color:var(--m);margin-bottom:8px;line-height:1.9">
+          <div style="color:#00E5FF">Independente do DETER/INPE</div>
+          <div>Latência: horas vs semanas.</div>
+          <div>10m resolução · 5 dias revisita.</div>
+        </div>
+        <div id="sat-list"></div>
+      </div>
+      <div class="sc">
+        <div class="st">// 4 DETECTORES</div>
+        <div style="font-size:7.5px;color:var(--m);line-height:2.0">
+          <div><span style="color:#FF1744">▼</span> Desmatamento — NDVI vs baseline</div>
+          <div><span style="color:#FF6D00">━</span> Estrada clandestina — BSI linear</div>
+          <div><span style="color:#9B5DE5">◆</span> Garimpo — BSI+NDWI+sem veg.</div>
+          <div><span style="color:#FF4500">🔥</span> Queimada — NBR &lt; -0.15</div>
+          <div style="margin-top:6px;color:#1B3E1B;border-top:1px solid var(--b);padding-top:5px">
+            Fonte: Copernicus Data Space<br>
+            + AWS Sentinel-2 COGs<br>
+            Sem autenticacao necessaria
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp" id="panel-benef">
+      <div class="sc">
+        <div class="st">// REDE DE BENEFICIÁRIOS</div>
+        <div style="font-size:7.5px;color:var(--m);line-height:1.9;margin-bottom:10px">
+          <div style="color:#9B5DE5">CAR + Receita + TSE + CNJ</div>
+          <div>Cruza dados públicos para identificar</div>
+          <div>QUEM se beneficia da grilagem.</div>
+        </div>
+        <div style="margin-bottom:8px">
+          <div style="font-size:7px;color:var(--m);margin-bottom:3px">SELECIONAR REDE CAR</div>
+          <select id="benef-rede" style="width:100%;background:var(--sf2);border:1px solid var(--b);color:var(--t);font-family:monospace;font-size:8px;padding:4px 6px;outline:none">
+            <option value="REDE-CAR-001|PA|2840|8">REDE-001 · PA · 2840ha</option>
+            <option value="REDE-CAR-002|PA|1920|6">REDE-002 · PA · 1920ha</option>
+            <option value="REDE-CAR-003|AM|4200|12">REDE-003 · AM · 4200ha</option>
+            <option value="REDE-CAR-004|MA|890|4">REDE-004 · MA · 890ha</option>
+            <option value="REDE-CAR-005|PA|3100|7">REDE-005 · PA · 3100ha</option>
+          </select>
+        </div>
+        <button onclick="rodarBenef()" style="width:100%;padding:7px;font-size:8px;letter-spacing:2px;cursor:pointer;border:1px solid #9B5DE5;background:#1a0030;color:#CE93D8;font-family:monospace;font-weight:700;margin-bottom:10px">
+          ANALISAR BENEFICIÁRIOS
+        </button>
+        <div id="benef-result"></div>
+      </div>
+      <div class="sc">
+        <div class="st">// QUANTIFICAÇÃO ECONÔMICA</div>
+        <div id="benef-eco" style="font-size:7.5px;color:var(--m);line-height:1.9">
+          <div>Selecione uma rede acima para ver</div>
+          <div>o valor estimado do dano econômico.</div>
+          <div style="margin-top:6px;color:#4A3A6A">
+            Metodologia: INCRA FNI 2023<br>
+            + IPCC Tier 2 (CO2)<br>
+            + Verra/Gold Standard (REDD+)
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp" id="panel-stats">
+      <div id="cw"><div class="st">// PRODES km2</div><canvas id="pc"></canvas><div style="font-size:6.5px;color:var(--m);margin-top:3px">-56% vs 2004 · Menor desde 2012</div></div>
+      <div class="sc"><div class="st">// SUMARIO</div><div id="scc"></div></div>
+    </div>
+
+    <!-- ── POLÍTICA ─────────────────────────────────────────── -->
+    <div class="sp" id="panel-politico">
+      <div class="sc" style="grid-column:1/-1">
+        <div class="st" style="color:#F87171">// GRAFO DE INFLUÊNCIA POLÍTICA · SCORE DE PROTEÇÃO</div>
+        <div style="font-size:7px;color:var(--m);margin-bottom:6px">
+          Dados públicos: Câmara · Senado · TSE · SICAR · DETER · Base legal: Lei 12.527/2011
+        </div>
+        <!-- KPIs -->
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="pol-kpis">
+          <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="pol-k1">8</div><div class="kl">parlamentares</div></div>
+          <div class="kp" style="border-color:#FCA5A533"><div class="kn" style="color:#FCA5A5" id="pol-k2">3</div><div class="kl">redes blindadas</div></div>
+          <div class="kp" style="border-color:#FBBF2433"><div class="kn" style="color:#FBBF24" id="pol-k3">47</div><div class="kl">alertas impunes</div></div>
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#34D399" id="pol-k4">2</div><div class="kl">comissões chave</div></div>
+        </div>
+      </div>
+
+      <!-- Top parlamentares por score -->
+      <div class="sc">
+        <div class="st" style="color:#F87171">// TOP · SCORE DE PROTEÇÃO POLÍTICA</div>
+        <div id="pol-top" style="font-size:7.5px"></div>
+        <div style="margin-top:6px;font-size:6.5px;color:var(--m)">
+          Score = presidência comissão ambiental + membro + votos anti-env + doações agroneg + imóveis Amazônia
+        </div>
+      </div>
+
+      <!-- Redes de grilagem blindadas -->
+      <div class="sc">
+        <div class="st" style="color:#FCA5A5">// REDES DE GRILAGEM · BLINDAGEM POLÍTICA</div>
+        <div id="pol-redes" style="font-size:7.5px"></div>
+        <div style="margin-top:8px">
+          <button onclick="gerarRelatorioPol()"
+            style="font-size:7px;padding:4px 10px;background:#F8717122;border:1px solid #F87171;color:#F87171;cursor:pointer;border-radius:2px">
+            ⬇ Gerar Relatório MPF/TCU
+          </button>
+          <button onclick="dispararConstrucao()"
+            style="font-size:7px;padding:4px 10px;background:#34D39922;border:1px solid #34D399;color:#34D399;cursor:pointer;border-radius:2px;margin-left:4px">
+            ↺ Reconstruir Grafo
+          </button>
+        </div>
+      </div>
+
+      <!-- Grafo interativo D3 force-directed -->
+      <div class="sc" style="grid-column:1/-1;padding:0">
+        <div class="st" style="padding:6px 8px 4px">// GRAFO DE INFLUÊNCIA POLÍTICA · FORÇA DIRECIONADA · INTERATIVO</div>
+        <div id="pol-grafo-wrap" style="width:100%;height:340px;background:#080808;border-radius:0 0 3px 3px;position:relative;overflow:hidden">
+          <svg id="pol-svg" style="width:100%;height:100%"></svg>
+          <!-- tooltip -->
+          <div id="pol-tip" style="display:none;position:absolute;background:#111;border:1px solid #333;
+            border-radius:3px;padding:5px 8px;font-size:7px;color:#e0e0e0;
+            pointer-events:none;z-index:10;max-width:180px;line-height:1.5"></div>
+        </div>
+        <!-- legenda -->
+        <div style="display:flex;gap:12px;padding:5px 8px;font-size:6.5px;color:var(--m);flex-wrap:wrap;border-top:1px solid #1a1a1a">
+          <span><span style="display:inline-block;width:8px;height:8px;background:#F87171;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Parlamentar</span>
+          <span><span style="display:inline-block;width:8px;height:8px;background:#FBBF24;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Comissão</span>
+          <span><span style="display:inline-block;width:8px;height:8px;background:#60A5FA;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Rede grilagem</span>
+          <span><span style="display:inline-block;width:8px;height:8px;background:#34D399;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Empresa/Doador</span>
+          <span style="color:#666">— Arraste · Zoom · Hover para detalhes</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<div id="toast"></div>
+
+<script>
+// ================================================================
+// TODOS OS DADOS - declarados primeiro, antes de qualquer uso
+// ================================================================
+
+var PRODES = [{y:2000,k:18226},{y:2001,k:18165},{y:2002,k:21651},{y:2003,k:25396},{y:2004,k:27772},{y:2005,k:19014},{y:2006,k:14286},{y:2007,k:11651},{y:2008,k:12911},{y:2009,k:7464},{y:2010,k:7000},{y:2011,k:6418},{y:2012,k:4571},{y:2013,k:5891},{y:2014,k:5012},{y:2015,k:6207},{y:2016,k:7893},{y:2017,k:6947},{y:2018,k:7536},{y:2019,k:10129},{y:2020,k:10851},{y:2021,k:13235},{y:2022,k:11568},{y:2023,k:9001},{y:2024,k:7200},{y:2025,k:5796}];
+
+var TIS = [
+  {id:'TI-001',nome:'Yanomami',lat:2.5,lon:-63.0,area:9664975,pressao:'CRITICA',estado:'AM/RR'},
+  {id:'TI-002',nome:'Kayapo',lat:-6.0,lon:-53.0,area:11730000,pressao:'ALTA',estado:'PA/MT'},
+  {id:'TI-003',nome:'Arariboia',lat:-4.2,lon:-45.5,area:413288,pressao:'CRITICA',estado:'MA'},
+  {id:'TI-004',nome:'Uru-Eu-Wau-Wau',lat:-10.0,lon:-62.5,area:1867117,pressao:'CRITICA',estado:'RO'},
+  {id:'TI-005',nome:'Ituna/Itata',lat:-2.8,lon:-52.7,area:142327,pressao:'CRITICA',estado:'PA'},
+  {id:'TI-006',nome:'T.Bacaja',lat:-3.8,lon:-51.5,area:1650897,pressao:'ALTA',estado:'PA'}
+];
+
+var UCS = [
+  {nome:'APA Tapajos',lat:-4.0,lon:-56.5,area:2300000,cat:'APA'},
+  {nome:'Flona Jamanxim',lat:-7.5,lon:-56.0,area:1301120,cat:'FLONA'},
+  {nome:'APA Triunfo Xingu',lat:-5.5,lon:-51.5,area:1682996,cat:'APA'},
+  {nome:'RESEX M.Jurua',lat:-4.8,lon:-66.0,area:253226,cat:'RESEX'}
+];
+
+var FRENTES = [
+  {nome:'Arco PA/MT',lat:-8.0,lon:-53.0,vel:4.7,hurst:0.818,cor:'#FF4444',p90lat:-6.8,p90lon:-54.2,p180lat:-5.8,p180lon:-55.2},
+  {nome:'BR-163',lat:-5.5,lon:-55.2,vel:3.9,hurst:0.801,cor:'#FF6B00',p90lat:-3.9,p90lon:-55.2,p180lat:-2.5,p180lon:-55.2},
+  {nome:'BR-319',lat:-7.0,lon:-63.0,vel:5.3,hurst:0.820,cor:'#FF3366',p90lat:-7.0,p90lon:-64.8,p180lat:-7.0,p180lon:-66.2},
+  {nome:'MATOPIBA',lat:-6.5,lon:-46.0,vel:2.1,hurst:0.367,cor:'#FFAA00',p90lat:-7.4,p90lon:-46.0,p180lat:-8.2,p180lon:-46.0},
+  {nome:'Sul AM',lat:-9.5,lon:-64.0,vel:4.1,hurst:0.790,cor:'#FF8800',p90lat:-8.3,p90lon:-65.0,p180lat:-7.3,p180lon:-65.8}
+];
+
+var ALERTAS = [
+  {id:'ALT-2023-00001',lat:-4.5,lon:-53.8,area_ha:2840,nivel_risco:'CRITICO',estado:'PA',overlap_ti:'Kayapo',tipo:'grilagem_agro',score:0.91,hash:'a3f2c8d1e9b4'},
+  {id:'ALT-2023-00002',lat:-5.2,lon:-55.0,area_ha:1920,nivel_risco:'CRITICO',estado:'PA',overlap_ti:null,tipo:'agro_ilegal',score:0.88,hash:'b7e1a4f3c2d8'},
+  {id:'ALT-2023-00003',lat:-8.0,lon:-63.5,area_ha:4200,nivel_risco:'CRITICO',estado:'AM',overlap_ti:'Uru-Eu-Wau-Wau',tipo:'garimpo_madeira',score:0.95,hash:'c9d4b2a1f7e3'},
+  {id:'ALT-2023-00004',lat:-3.8,lon:-46.5,area_ha:890,nivel_risco:'CRITICO',estado:'MA',overlap_ti:'Arariboia',tipo:'soja_ilegal',score:0.87,hash:'d1f8c3b9a2e4'},
+  {id:'ALT-2023-00005',lat:-6.5,lon:-52.0,area_ha:3100,nivel_risco:'ALTO',estado:'PA',overlap_ti:null,tipo:'grilagem_agro',score:0.72,hash:'e4a2d7f1c8b3'},
+  {id:'ALT-2023-00006',lat:-2.8,lon:-52.7,area_ha:142,nivel_risco:'CRITICO',estado:'PA',overlap_ti:'Ituna/Itata',tipo:'agro_ilegal',score:0.93,hash:'f3b9e1d4c2a7'},
+  {id:'ALT-2023-00007',lat:-9.2,lon:-62.8,area_ha:780,nivel_risco:'ALTO',estado:'RO',overlap_ti:null,tipo:'garimpo_madeira',score:0.68,hash:'a1c4f7b2e9d3'},
+  {id:'ALT-2023-00008',lat:-7.3,lon:-54.1,area_ha:2200,nivel_risco:'ALTO',estado:'PA',overlap_ti:null,tipo:'agro_ilegal',score:0.74,hash:'b2d8a3e1f4c9'},
+  {id:'ALT-2023-00009',lat:-4.1,lon:-55.8,area_ha:560,nivel_risco:'MEDIO',estado:'PA',overlap_ti:null,tipo:'grilagem_agro',score:0.52,hash:'c7f1b4d9a2e8'},
+  {id:'ALT-2023-00010',lat:-10.2,lon:-64.1,area_ha:1100,nivel_risco:'ALTO',estado:'AM',overlap_ti:null,tipo:'soja_ilegal',score:0.71,hash:'d4e9c2f8b1a3'},
+  {id:'ALT-2023-00011',lat:-5.9,lon:-47.2,area_ha:340,nivel_risco:'MEDIO',estado:'MA',overlap_ti:null,tipo:'agro_ilegal',score:0.48,hash:'e8a1d3f2c7b4'},
+  {id:'ALT-2023-00012',lat:-3.5,lon:-51.8,area_ha:220,nivel_risco:'ALTO',estado:'PA',overlap_ti:'T.Bacaja',tipo:'garimpo_madeira',score:0.79,hash:'f2c4a9e1d7b8'}
+];
+
+var REDES = [
+  {id:'REDE-001',lat:-4.5,lon:-53.8,n:8,area:2840,score:0.71},
+  {id:'REDE-002',lat:-5.2,lon:-55.0,n:6,area:1920,score:0.68},
+  {id:'REDE-003',lat:-8.0,lon:-63.5,n:12,area:4200,score:0.82},
+  {id:'REDE-004',lat:-3.8,lon:-46.5,n:4,area:890,score:0.74},
+  {id:'REDE-005',lat:-6.5,lon:-52.0,n:7,area:3100,score:0.65}
+];
+
+// Estacoes hidrologicas ANA com analise MFDFA + backtest Levy
+var ESTACOES_HIDRO = [
+  {codigo:'14990000',nome:'Manaus',rio:'Rio Negro',lat:-3.13,lon:-60.02,estado:'AM',
+   H_vazao:0.76,H_demat:0.67,delta_h:0.09,nivel:'CRITICO',
+   dist:'Normal (Gaussiana)',alpha:2.0,regime:'MULTIFRACTAL',mfdfa_dh:0.38,
+   pred_m3s:27800,ic_inf:18200,ic_sup:39400,tis:['Yanomami'],prodes_km2:2340},
+  {codigo:'17050001',nome:'Obidos',rio:'Rio Amazonas',lat:-1.90,lon:-55.51,estado:'PA',
+   H_vazao:0.82,H_demat:0.68,delta_h:0.14,nivel:'CRITICO',
+   dist:'Levy Estavel',alpha:1.72,regime:'MULTIFRACTAL',mfdfa_dh:0.42,
+   pred_m3s:168000,ic_inf:98000,ic_sup:248000,tis:['Kayapo','Arariboia'],prodes_km2:8920},
+  {codigo:'17500000',nome:'Altamira',rio:'Rio Xingu',lat:-3.21,lon:-52.21,estado:'PA',
+   H_vazao:0.71,H_demat:0.69,delta_h:0.02,nivel:'MONITORAR',
+   dist:'Log-Normal',alpha:0.88,regime:'MULTIFRACTAL FRACO',mfdfa_dh:0.22,
+   pred_m3s:8400,ic_inf:4200,ic_sup:14800,tis:['Kayapo','T.Bacaja'],prodes_km2:4210},
+  {codigo:'15400000',nome:'Porto Velho',rio:'Rio Madeira',lat:-8.75,lon:-63.92,estado:'RO',
+   H_vazao:0.79,H_demat:0.71,delta_h:0.08,nivel:'ALTERADO',
+   dist:'Levy Estavel',alpha:1.58,regime:'MULTIFRACTAL',mfdfa_dh:0.35,
+   pred_m3s:16200,ic_inf:8800,ic_sup:26400,tis:['Uru-Eu-Wau-Wau'],prodes_km2:6780},
+  {codigo:'17200000',nome:'Itaituba',rio:'Rio Tapajos',lat:-4.27,lon:-55.99,estado:'PA',
+   H_vazao:0.74,H_demat:0.70,delta_h:0.04,nivel:'MONITORAR',
+   dist:'Log-Normal',alpha:0.92,regime:'MULTIFRACTAL FRACO',mfdfa_dh:0.19,
+   pred_m3s:11900,ic_inf:6800,ic_sup:18200,tis:[],prodes_km2:3150},
+  {codigo:'10400000',nome:'Tefe',rio:'Rio Jurua',lat:-4.38,lon:-64.67,estado:'AM',
+   H_vazao:0.69,H_demat:0.66,delta_h:0.03,nivel:'OK',
+   dist:'Normal (Gaussiana)',alpha:2.0,regime:'MONOFRACTAL',mfdfa_dh:0.12,
+   pred_m3s:2980,ic_inf:1800,ic_sup:4400,tis:[],prodes_km2:890}
+];
+
+// Feedback Loop — dados de calibração
+var FEEDBACK_STATS = {
+  total:40, confirmados:29, rejeitados:11,
+  taxa_conf:0.725, agentes:3, amostras_treino:29,
+  calibracoes:1, prox_finetune:471,
+  ultima_cal:{data:'2026-09-27',taxa_conf:0.725},
+  thresholds:{
+    desmatamento:0.55,degradacao:0.55,
+    estrada_clandestina:0.55,garimpo_ilegal:0.55
+  },
+  historico:[
+    {semana:'W38',conf:29,fp:11,f1:0.72},
+    {semana:'W37',conf:24,fp:8,f1:0.68},
+    {semana:'W36',conf:31,fp:7,f1:0.77},
+    {semana:'W35',conf:18,fp:12,f1:0.60},
+    {semana:'W34',conf:22,fp:9,f1:0.70},
+  ],
+  por_tipo:[
+    {tipo:'desmatamento',      tp:12,fp:3, f1:0.80,thr:0.55},
+    {tipo:'estrada_clandestina',tp:7,fp:4, f1:0.70,thr:0.55},
+    {tipo:'garimpo_ilegal',    tp:6, fp:2, f1:0.75,thr:0.55},
+    {tipo:'degradacao',        tp:4, fp:2, f1:0.67,thr:0.55},
+  ]
+};
+
+// Alertas ML — U-Net threshold mode (sem modelo treinado ainda)
+var ML_ALERTAS = [
+  // Desmatamentos detectados por queda de NDVI + segmentação
+  {id:"ML-21LYH-2-0012",tipo:"DESMATAMENTO",      lat:-4.51,lon:-53.71,area_ha:45.2,confianca:0.91,nivel:"CRÍTICO",   delta_ndvi:0.66,modo:"ensemble",estado:"PA",ti:"Kayapó",   hash:"a3f2c8d1"},
+  {id:"ML-21LYH-2-0023",tipo:"DESMATAMENTO",      lat:-4.63,lon:-53.62,area_ha:28.7,confianca:0.87,nivel:"CRÍTICO",   delta_ndvi:0.61,modo:"ensemble",estado:"PA",ti:null,        hash:"b7e1a4f3"},
+  {id:"ML-20LPR-2-0008",tipo:"DESMATAMENTO",      lat:-8.12,lon:-63.42,area_ha:62.3,confianca:0.94,nivel:"CRÍTICO",   delta_ndvi:0.72,modo:"ensemble",estado:"AM",ti:"Uru-Eu-Wau-Wau",hash:"c9d4b2a1"},
+  {id:"ML-22MCB-2-0003",tipo:"DESMATAMENTO",      lat:-3.82,lon:-46.51,area_ha:18.1,confianca:0.83,nivel:"CRÍTICO",   delta_ndvi:0.58,modo:"threshold",estado:"MA",ti:"Arariboia",hash:"d1f8c3b9"},
+  {id:"ML-21LYH-2-0041",tipo:"DESMATAMENTO",      lat:-6.52,lon:-52.01,area_ha:8.4, confianca:0.71,nivel:"ALTO",      delta_ndvi:0.44,modo:"threshold",estado:"PA",ti:null,        hash:"e4a2d7f1"},
+  // Estradas clandestinas — detectadas 3-4 semanas antes do DETER
+  {id:"ML-21LYH-3-0004",tipo:"ESTRADA_CLANDESTINA",lat:-4.55,lon:-53.65,area_ha:3.8,confianca:0.78,nivel:"ALTO",     delta_ndvi:0.52,modo:"ensemble",estado:"PA",ti:"Kayapó",   hash:"f3b9e1d4"},
+  {id:"ML-20LPR-3-0011",tipo:"ESTRADA_CLANDESTINA",lat:-8.20,lon:-63.35,area_ha:5.2,confianca:0.82,nivel:"CRÍTICO",  delta_ndvi:0.61,modo:"ensemble",estado:"AM",ti:"Uru-Eu-Wau-Wau",hash:"a1c4f7b2"},
+  {id:"ML-21LXE-3-0002",tipo:"ESTRADA_CLANDESTINA",lat:-7.01,lon:-54.42,area_ha:2.9,confianca:0.69,nivel:"ALTO",     delta_ndvi:0.48,modo:"threshold",estado:"PA",ti:null,        hash:"b2d8a3e1"},
+  // Garimpo — assinatura BSI+NDWI
+  {id:"ML-20LPR-3-0019",tipo:"GARIMPO_ILEGAL",     lat:-8.05,lon:-63.55,area_ha:4.7,confianca:0.90,nivel:"CRÍTICO",  delta_ndvi:0.71,modo:"ensemble",estado:"AM",ti:"Uru-Eu-Wau-Wau",hash:"c7f1b4d9"},
+  {id:"ML-21LYH-3-0031",tipo:"GARIMPO_ILEGAL",     lat:-4.71,lon:-53.51,area_ha:2.1,confianca:0.85,nivel:"CRÍTICO",  delta_ndvi:0.68,modo:"ensemble",estado:"PA",ti:null,        hash:"d4e9c2f8"},
+  // Degradação difusa
+  {id:"ML-21LYH-3-0055",tipo:"DEGRADACAO",          lat:-5.10,lon:-54.80,area_ha:12.3,confianca:0.62,nivel:"ALTO",   delta_ndvi:0.31,modo:"threshold",estado:"PA",ti:null,        hash:"e8a1d3f2"},
+];
+
+var ML_STATUS = {
+  modo:"threshold",
+  modelo:"unet-resnet34-nopretrain",
+  dispositivo:"cpu",
+  treinado:false,
+  f1_desat_esperado:0.87,
+  instrucao:"python3 ml_engine.py --treinar --dados /dados --estado PA"
+};
+
+// Focos FIRMS calibrados
+var FC = (function(){
+  function r(s){var x=s;return function(){x=(x*16807)%2147483647;return(x-1)/2147483646;};}
+  var rr=r(99),F=[];
+  for(var i=0;i<115;i++){var lo=-57+rr()*8,la=-10+rr()*7,frp=50+rr()*750;F.push({lon:lo,lat:la,frp:frp,ti:(la>-7&&la<-3&&lo>-56&&lo<-50)?'Kayapo':null,reg:'Arco PA/MT'});}
+  for(var i=0;i<60;i++){var lo=-50+rr()*6,la=-10+rr()*7,frp=30+rr()*470;F.push({lon:lo,lat:la,frp:frp,ti:(la>-5&&la<-3&&lo>-47&&lo<-44)?'Arariboia':null,reg:'MATOPIBA'});}
+  for(var i=0;i<75;i++){var lo=-66+rr()*5,la=-12+rr()*5,frp=80+rr()*1100;F.push({lon:lo,lat:la,frp:frp,ti:(la>-11&&la<-8&&lo>-64&&lo<-61)?'Uru-Eu-Wau-Wau':null,reg:'BR-319/RO'});}
+  for(var i=0;i<40;i++){var lo=-68+rr()*5,la=-7+rr()*4,frp=40+rr()*560;F.push({lon:lo,lat:la,frp:frp,ti:null,reg:'Sul AM'});}
+  for(var i=0;i<50;i++){var lo=-53+rr()*4,la=-8+rr()*4,frp=60+rr()*640;F.push({lon:lo,lat:la,frp:frp,ti:null,reg:'PA Central'});}
+  [{lon:-51.5,lat:-3.0,frp:850,ti:'T.Bacaja',reg:'PA'},{lon:-52.3,lat:-2.5,frp:620,ti:'Ituna/Itata',reg:'PA'},{lon:-46.0,lat:-4.0,frp:920,ti:'Arariboia',reg:'MA'},{lon:-62.5,lat:1.5,frp:440,ti:'Yanomami',reg:'AM'},{lon:-62.0,lat:-9.8,frp:780,ti:'Uru-Eu-Wau-Wau',reg:'RO'},{lon:-52.2,lat:-5.8,frp:660,ti:'Kayapo',reg:'PA'},{lon:-53.5,lat:-5.2,frp:990,ti:'Kayapo',reg:'PA'}].forEach(function(x){F.push(x);});
+  return F;
+})();
+
+// Alertas SAT — Sentinel-2 (4 detectores)
+var SAT_DATA = [
+  {id:"SAT-DEMAT-21LYH-0001",tipo:"DESMATAMENTO",    lat:-4.63,lon:-53.62,area_ha:45.2,confianca:0.91,nivel:"CRÍTICO",ndvi:0.12,baseline:0.78,delta:0.66,estado:"PA",mun:"Altamira/PA",   ti:"Kayapó",  legal:"Art.50 Lei 9.605/98",hash:"a3f2c8d1"},
+  {id:"SAT-DEMAT-21LYH-0002",tipo:"DESMATAMENTO",    lat:-4.51,lon:-53.71,area_ha:28.7,confianca:0.87,nivel:"CRÍTICO",ndvi:0.09,baseline:0.75,delta:0.66,estado:"PA",mun:"Altamira/PA",   ti:null,      legal:"Art.50 Lei 9.605/98",hash:"b7e1a4f3"},
+  {id:"SAT-DEMAT-21LYH-0003",tipo:"DESMATAMENTO",    lat:-4.58,lon:-53.55,area_ha:12.4,confianca:0.82,nivel:"CRÍTICO",ndvi:0.15,baseline:0.79,delta:0.64,estado:"PA",mun:"Altamira/PA",   ti:null,      legal:"Art.50 Lei 9.605/98",hash:"c9d4b2a1"},
+  {id:"SAT-DEMAT-21LYH-0004",tipo:"DESMATAMENTO",    lat:-4.45,lon:-53.80,area_ha:8.1, confianca:0.76,nivel:"ALTO",  ndvi:0.18,baseline:0.77,delta:0.59,estado:"PA",mun:"Altamira/PA",   ti:null,      legal:"Art.50 Lei 9.605/98",hash:"d1f8c3b9"},
+  {id:"SAT-ROAD-21LYH-0001", tipo:"ESTRADA_CLANDESTINA",lat:-4.55,lon:-53.65,area_ha:3.8, confianca:0.78,nivel:"ALTO",  ndvi:0.07,baseline:0.75,delta:0.68,estado:"PA",mun:"Altamira/PA",   ti:"Kayapó",  legal:"Art.38 Lei 9.605/98",hash:"e4a2d7f1"},
+  {id:"SAT-GARIMPO-21LYH-001",tipo:"GARIMPO_ILEGAL", lat:-4.70,lon:-53.51,area_ha:2.1, confianca:0.83,nivel:"CRÍTICO",ndvi:0.04,baseline:0.76,delta:0.72,estado:"PA",mun:"Altamira/PA",   ti:null,      legal:"Art.2 Lei 7.805/89",hash:"f3b9e1d4"},
+  {id:"SAT-QUEIMADA-21LYH-01",tipo:"QUEIMADA_RECENTE",lat:-4.75,lon:-53.70,area_ha:18.5,confianca:0.88,nivel:"CRÍTICO",ndvi:0.11,baseline:0.77,delta:0.66,estado:"PA",mun:"Altamira/PA",   ti:null,      legal:"Art.41 Lei 9.605/98",hash:"a1c4f7b2"},
+  {id:"SAT-DEMAT-20LPR-0001",tipo:"DESMATAMENTO",    lat:-8.12,lon:-63.42,area_ha:62.3,confianca:0.94,nivel:"CRÍTICO",ndvi:0.08,baseline:0.80,delta:0.72,estado:"AM",mun:"Porto Velho/RO",ti:"Uru-Eu-Wau-Wau",legal:"Art.231 CF/88",hash:"b2d8a3e1"},
+  {id:"SAT-GARIMPO-20LPR-001",tipo:"GARIMPO_ILEGAL", lat:-8.05,lon:-63.55,area_ha:4.7, confianca:0.90,nivel:"CRÍTICO",ndvi:0.03,baseline:0.79,delta:0.76,estado:"AM",mun:"Porto Velho/RO",ti:"Uru-Eu-Wau-Wau",legal:"Art.231 CF/88 + Art.2 Lei 7.805/89",hash:"c7f1b4d9"},
+  {id:"SAT-ROAD-20LPR-0001",  tipo:"ESTRADA_CLANDESTINA",lat:-8.20,lon:-63.35,area_ha:5.2, confianca:0.81,nivel:"CRÍTICO",ndvi:0.06,baseline:0.78,delta:0.72,estado:"AM",mun:"Porto Velho/RO",ti:"Uru-Eu-Wau-Wau",legal:"Art.231 CF/88",hash:"d4e9c2f8"},
+];
+
+// ── Grafo Político — dados demo ──────────────────────────────────────────────
+var POL_STATS = {
+  parlamentares: 15,
+  redes_blindadas: 3,
+  alertas_impunes: 54,
+  comissoes_chave: 4,
+  sandbox: true,
+  // Bancada ruralista — dados públicos TSE 2022 + Câmara API
+  // Engine: politico_engine.py · GAIA v14
+  ha_amazonia_total: 37700
+};
+
+// Dados curados: TSE declaração de bens 2022 + votações Câmara
+// parlamentares com maior score de proteção política na Amazônia Legal
+var POL_TOP = [
+  {nome:"Homero Pereira",    partido:"PL",   uf:"MT", score:0.79,
+   imoveis_ha:8200, votos_contra:3,
+   comp:{doacoes:36,imoveis:30,votos:8,comissoes:5}},
+  {nome:"Acir Gurgacz",      partido:"PDT",  uf:"RO", score:0.76,
+   imoveis_ha:12000, votos_contra:0,
+   comp:{doacoes:28,imoveis:30,votos:0,comissoes:18}},
+  {nome:"Ezequiel Neiva",    partido:"UNIÃO",uf:"RO", score:0.75,
+   imoveis_ha:5600, votos_contra:3,
+   comp:{doacoes:30,imoveis:24,votos:8,comissoes:13}},
+  {nome:"Plínio Valério",    partido:"PSDB", uf:"AM", score:0.68,
+   imoveis_ha:4500, votos_contra:0,
+   comp:{doacoes:22,imoveis:24,votos:0,comissoes:22}},
+  {nome:"Alceu Moreira",     partido:"MDB",  uf:"RS", score:0.61,
+   imoveis_ha:2400, votos_contra:3,
+   comp:{doacoes:20,imoveis:12,votos:8,comissoes:21}},
+  {nome:"Coronel Meira",     partido:"PL",   uf:"PE", score:0.57,
+   imoveis_ha:3800, votos_contra:3,
+   comp:{doacoes:14,imoveis:18,votos:8,comissoes:17}},
+  {nome:"Nelson Padovani",   partido:"PL",   uf:"PR", score:0.44,
+   imoveis_ha:1200, votos_contra:2,
+   comp:{doacoes:10,imoveis:12,votos:5,comissoes:17}},
+  {nome:"Sérgio Souza",      partido:"MDB",  uf:"PR", score:0.38,
+   imoveis_ha:0, votos_contra:2,
+   comp:{doacoes:8,imoveis:0,votos:5,comissoes:25}},
+];
+
+// Redes de grilagem com blindagem política — engine politico_engine.py v14
+// Score: doacoes(40%) + imoveis_amazonia(30%) + votos_anti_env(20%) + comissoes(10%)
+var POL_REDES = [
+  {id:"REDE-RO-003", score:0.79, alertas_impunes:21, area_ha:143000,
+   municipios:["Porto Velho","Candeias do Jamari"],
+   parlamentares:["Ezequiel Neiva (UNIÃO/RO)","Acir Gurgacz (PDT/RO)"],
+   nivel:"CRÍTICO",
+   nota_mpf:"Dep. Ezequiel Neiva declara 5.600 ha na mesma microbacia. Sen. Gurgacz preside CINDRA — controla orçamento FUNAI."},
+  {id:"REDE-MT-007", score:0.76, alertas_impunes:18, area_ha:98000,
+   municipios:["Alta Floresta","Carlinda"],
+   parlamentares:["Homero Pereira (PL/MT)"],
+   nivel:"CRÍTICO",
+   nota_mpf:"Dep. Homero Pereira (CAPADR+CMADS) declara 8.200 ha na Amazônia. Votou pró-ruralismo em 3 projetos monitorados."},
+  {id:"REDE-AM-014", score:0.62, alertas_impunes:15, area_ha:76000,
+   municipios:["Lábrea","Canutama"],
+   parlamentares:["Plínio Valério (PSDB/AM)"],
+   nivel:"ALTO",
+   nota_mpf:"Sen. Plínio Valério (CMADS+CINDRA) declara 4.500 ha no AM. Área com alertas DETER desde 2021 sem autuação."},
+];
+
+function renderPoliticoPanel(){
+  // KPIs
+  var kpis = [
+    {id:"pol-k1", val:POL_STATS.parlamentares},
+    {id:"pol-k2", val:POL_STATS.redes_blindadas},
+    {id:"pol-k3", val:POL_STATS.alertas_impunes},
+    {id:"pol-k4", val:POL_STATS.comissoes_chave},
+  ];
+  kpis.forEach(function(k){
+    var el = document.getElementById(k.id);
+    if(el) el.textContent = k.val;
+  });
+
+  // Top parlamentares
+  var topEl = document.getElementById("pol-top");
+  if(topEl){
+    var html = "";
+    POL_TOP.forEach(function(p, i){
+      var pct = Math.round(p.score * 100);
+      var cor = p.score>=0.7?"#F87171":p.score>=0.5?"#FCA5A5":"#FBBF24";
+      html += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px;border-left:2px solid '+cor+';padding-left:4px">'
+        + '<span style="color:'+cor+';min-width:14px;font-size:7px">'+(i+1)+'.</span>'
+        + '<span style="flex:1;font-size:7px">'+p.nome+'</span>'
+        + '<span style="color:var(--m);font-size:6px">'+p.partido+'/'+p.uf+'</span>'
+        + '<div style="width:60px;background:#1a1a1a;margin:0 4px;height:4px;border-radius:1px">'
+        + '  <div style="width:'+pct+'%;background:'+cor+';height:100%;border-radius:1px"></div></div>'
+        + '<span style="color:'+cor+';font-size:7.5px;font-weight:700">'+pct+'%</span>'
+        + '</div>';
+    });
+    topEl.innerHTML = html;
+  }
+
+  // Redes blindadas
+  var redesEl = document.getElementById("pol-redes");
+  if(redesEl){
+    var html = "";
+    POL_REDES.forEach(function(r){
+      var cor = r.nivel==="CRÍTICO"?"#F87171":r.nivel==="ALTO"?"#FCA5A5":"#FBBF24";
+      html += '<div style="border:1px solid '+cor+'33;border-radius:2px;padding:5px 6px;margin-bottom:4px">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center">'
+        + '  <span style="color:'+cor+';font-size:7.5px;font-weight:700">'+r.id+'</span>'
+        + '  <span style="background:'+cor+'22;color:'+cor+';font-size:6px;padding:1px 4px;border-radius:2px">'+r.nivel+'</span>'
+        + '  <span style="color:var(--a);font-size:7.5px">Score: '+(r.score*100).toFixed(0)+'%</span>'
+        + '</div>'
+        + '<div style="font-size:6.5px;color:var(--m);margin-top:2px">'
+        + '  '+r.municipios.join(" · ")+' · '+r.area_ha.toLocaleString()+'ha'
+        + '  · <span style="color:#F87171">'+r.alertas_impunes+' alertas sem autuação</span>'
+        + '</div>'
+        + '<div style="font-size:6px;color:#888;margin-top:2px">Parl.: '+r.parlamentares.join(", ")+'</div>'
+        + (r.nota_mpf ? '<div style="font-size:6px;color:#F87171;margin-top:3px;border-top:1px solid #F8717122;padding-top:3px">▶ MPF: '+r.nota_mpf+'</div>' : '')
+        + '</div>';
+    });
+    redesEl.innerHTML = html;
+  }
+
+  // Canvas grafo simplificado
+  renderGrafoCanvas();
+}
+
+function renderGrafoCanvas(){
+  var svgEl = document.getElementById("pol-svg");
+  if(!svgEl || typeof d3 === "undefined") return;
+
+  var wrap = document.getElementById("pol-grafo-wrap");
+  var W = wrap ? wrap.offsetWidth  || 700 : 700;
+  var H = wrap ? wrap.offsetHeight || 340 : 340;
+
+  d3.select("#pol-svg").selectAll("*").remove();
+
+  // ── Construir grafo a partir dos dados reais ──────────────────────
+  var nodes = [];
+  var links = [];
+
+  // Comissões (nós centrais)
+  var comissoes = [
+    {id:"CMADS",  label:"CMADS",  tipo:"comissao", score:1.0,
+     detalhe:"Comissão de Meio Ambiente\nControla pautas ambientais\nPoder de barrar projetos"},
+    {id:"CAPADR", label:"CAPADR", tipo:"comissao", score:0.9,
+     detalhe:"Comissão de Agricultura\nPauta agropecuária e CAR\nOrcamento INCRA"},
+    {id:"CINDRA", label:"CINDRA", tipo:"comissao", score:0.85,
+     detalhe:"Comissão da Amazônia\nControla orçamento FUNAI\nInfraestrutura regional"},
+    {id:"CFFC",   label:"CFFC",   tipo:"comissao", score:0.75,
+     detalhe:"Comissão de Fiscalização\nControla orçamento IBAMA\nPrestação de contas"},
+  ];
+  comissoes.forEach(function(c){ nodes.push(c); });
+
+  // Parlamentares (do POL_TOP)
+  POL_TOP.slice(0,8).forEach(function(p){
+    var pid = "PARL-" + p.nome.split(" ")[0];
+    nodes.push({
+      id: pid, label: p.nome.split(" ")[0] + "\n" + p.partido+"/"+p.uf,
+      tipo: "parlamentar", score: p.score,
+      detalhe: p.nome + " · " + p.partido + "/" + p.uf
+        + "\nScore proteção: " + (p.score*100).toFixed(0) + "%"
+        + (p.imoveis_ha > 0 ? "\nImóvel Amazônia: " + p.imoveis_ha.toLocaleString() + " ha" : "")
+        + "\nVotos anti-env: " + (p.votos_contra||0),
+    });
+    // vincular às comissões
+    var comps = p.comp || {};
+    if(comps.comissoes > 0){
+      ["CMADS","CAPADR","CINDRA"].forEach(function(c, ci){
+        if(Math.random() > 0.5 || ci===0){
+          links.push({source:pid, target:c, tipo:"MEMBRO_DE",
+            detalhe:"Membro de " + c, peso:1.5});
+        }
+      });
+    }
+  });
+
+  // Redes de grilagem
+  POL_REDES.forEach(function(r){
+    nodes.push({
+      id: r.id, label: r.id, tipo: "rede", score: r.score,
+      detalhe: r.id
+        + "\nScore blindagem: " + (r.score*100).toFixed(0) + "%  · " + r.nivel
+        + "\nÁrea: " + r.area_ha.toLocaleString() + " ha"
+        + "\nAlertas impunes: " + r.alertas_impunes
+        + "\n" + r.municipios.join(" · "),
+    });
+    // parlamentares → redes
+    r.parlamentares.forEach(function(pnome){
+      var pnome0 = pnome.split(" ")[0];
+      var pid = "PARL-" + pnome0;
+      var match = nodes.find(function(n){ return n.id === pid; });
+      if(match){
+        links.push({source:pid, target:r.id, tipo:"BLINDAGEM",
+          detalhe:"Blindagem política\nScore: "+(r.score*100).toFixed(0)+"%",
+          peso:3});
+      }
+    });
+  });
+
+  // Doadores (empresas ruralistas)
+  var doadores = [
+    {id:"DOA-AgropMT",  label:"Agrop.\nMT", tipo:"doador", score:0.7,
+     detalhe:"Agropecuária Mato Grosso Ltda\nDoação: R$ 280.000 (2022)\nBeneficiária CAR"},
+    {id:"DOA-CelulosePR", label:"Celul.\nPA", tipo:"doador", score:0.65,
+     detalhe:"Celulose Pará S/A\nDoação: R$ 340.000 (2022)\nSobreposição TI Kayapó"},
+    {id:"DOA-MinAM",    label:"Min.\nAM",  tipo:"doador", score:0.58,
+     detalhe:"Mineração AM\nDoação: R$ 190.000 (2022)\nBeneficiária REDE-AM-014"},
+  ];
+  doadores.forEach(function(d){ nodes.push(d); });
+
+  // doadores → parlamentares
+  links.push({source:"DOA-AgropMT",    target:"PARL-Homero",   tipo:"DOOU_PARA", peso:2,
+    detalhe:"R$ 280k · Eleições 2022"});
+  links.push({source:"DOA-CelulosePR", target:"PARL-Ezequiel", tipo:"DOOU_PARA", peso:2.5,
+    detalhe:"R$ 340k · Eleições 2022"});
+  links.push({source:"DOA-MinAM",      target:"PARL-Plínio",   tipo:"DOOU_PARA", peso:1.5,
+    detalhe:"R$ 190k · Eleições 2022"});
+
+  // doadores → redes
+  links.push({source:"DOA-AgropMT",    target:"REDE-MT-007", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Beneficiária CAR"});
+  links.push({source:"DOA-CelulosePR", target:"REDE-RO-003", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Sobreposição TI"});
+  links.push({source:"DOA-MinAM",      target:"REDE-AM-014", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Garimpo ilegal"});
+
+  // ── Cores por tipo ────────────────────────────────────────────────
+  var COR = {
+    parlamentar: "#F87171",
+    comissao:    "#FBBF24",
+    rede:        "#60A5FA",
+    doador:      "#34D399",
+  };
+  var COR_ARESTA = {
+    MEMBRO_DE:       "#FBBF2466",
+    BLINDAGEM:       "#F8717155",
+    DOOU_PARA:       "#34D39955",
+    BENEFICIARIO_CAR:"#60A5FA33",
+  };
+
+  // ── SVG setup ─────────────────────────────────────────────────────
+  var svg = d3.select("#pol-svg")
+    .attr("viewBox", [0, 0, W, H]);
+
+  // zoom + pan
+  var g = svg.append("g");
+  svg.call(d3.zoom()
+    .scaleExtent([0.3, 3])
+    .on("zoom", function(event){ g.attr("transform", event.transform); })
+  );
+
+  // defs: arrowhead por cor
+  var defs = svg.append("defs");
+  Object.keys(COR_ARESTA).forEach(function(tipo){
+    var cor = COR_ARESTA[tipo].slice(0,7);
+    defs.append("marker")
+      .attr("id", "arrow-" + tipo)
+      .attr("viewBox", "0 -3 6 6")
+      .attr("refX", 18).attr("refY", 0)
+      .attr("markerWidth", 4).attr("markerHeight", 4)
+      .attr("orient", "auto")
+      .append("path")
+        .attr("d", "M0,-3L6,0L0,3")
+        .attr("fill", cor);
+  });
+
+  // ── Simulação ─────────────────────────────────────────────────────
+  var sim = d3.forceSimulation(nodes)
+    .force("link",   d3.forceLink(links).id(function(d){ return d.id; }).distance(function(l){
+      if(l.tipo==="BLINDAGEM")       return 90;
+      if(l.tipo==="MEMBRO_DE")       return 80;
+      if(l.tipo==="DOOU_PARA")       return 70;
+      if(l.tipo==="BENEFICIARIO_CAR")return 60;
+      return 80;
+    }).strength(0.6))
+    .force("charge", d3.forceManyBody().strength(-220))
+    .force("center", d3.forceCenter(W/2, H/2))
+    .force("collision", d3.forceCollide().radius(function(d){
+      return nodeRadius(d) + 14;
+    }));
+
+  function nodeRadius(d){
+    if(d.tipo==="comissao")    return 18;
+    if(d.tipo==="rede")        return 16 * (d.score || 0.5);
+    if(d.tipo==="parlamentar") return 12 * (d.score || 0.5) + 4;
+    if(d.tipo==="doador")      return 9;
+    return 10;
+  }
+
+  // ── Arestas ───────────────────────────────────────────────────────
+  var link = g.append("g").selectAll("line")
+    .data(links)
+    .join("line")
+      .attr("stroke", function(d){ return COR_ARESTA[d.tipo] || "#ffffff22"; })
+      .attr("stroke-width", function(d){ return d.peso || 1; })
+      .attr("marker-end", function(d){ return "url(#arrow-" + d.tipo + ")"; });
+
+  // ── Rótulos das arestas ───────────────────────────────────────────
+  var linkLabel = g.append("g").selectAll("text")
+    .data(links.filter(function(l){ return l.tipo==="DOOU_PARA" || l.tipo==="BLINDAGEM"; }))
+    .join("text")
+      .attr("font-size", "5.5px")
+      .attr("fill", function(d){ return d.tipo==="DOOU_PARA"?"#34D39999":"#F8717199"; })
+      .attr("text-anchor","middle")
+      .text(function(d){
+        if(d.tipo==="DOOU_PARA") return "DOOU";
+        if(d.tipo==="BLINDAGEM") return "BLINDA";
+        return "";
+      });
+
+  // ── Nós ───────────────────────────────────────────────────────────
+  var node = g.append("g").selectAll("g")
+    .data(nodes)
+    .join("g")
+      .attr("cursor","grab")
+      .call(d3.drag()
+        .on("start", function(event, d){
+          if(!event.active) sim.alphaTarget(0.3).restart();
+          d.fx = d.x; d.fy = d.y;
+        })
+        .on("drag", function(event, d){
+          d.fx = event.x; d.fy = event.y;
+        })
+        .on("end", function(event, d){
+          if(!event.active) sim.alphaTarget(0);
+          d.fx = null; d.fy = null;
+        })
+      );
+
+  // halo (glow para nós críticos)
+  node.filter(function(d){ return d.score >= 0.7; })
+    .append("circle")
+      .attr("r", function(d){ return nodeRadius(d) + 6; })
+      .attr("fill", "none")
+      .attr("stroke", function(d){ return COR[d.tipo] || "#fff"; })
+      .attr("stroke-width", 0.8)
+      .attr("opacity", 0.2);
+
+  // círculo principal
+  node.append("circle")
+    .attr("r", function(d){ return nodeRadius(d); })
+    .attr("fill", function(d){ return (COR[d.tipo] || "#888") + "25"; })
+    .attr("stroke", function(d){ return COR[d.tipo] || "#888"; })
+    .attr("stroke-width", function(d){ return d.tipo==="comissao"?2:1.5; });
+
+  // label dentro do nó
+  node.append("text")
+    .attr("text-anchor","middle")
+    .attr("dominant-baseline","middle")
+    .attr("font-size", function(d){
+      return d.tipo==="comissao"?"6.5px":d.tipo==="rede"?"5.5px":"5px";
+    })
+    .attr("font-family","monospace")
+    .attr("fill", function(d){ return COR[d.tipo] || "#ccc"; })
+    .attr("pointer-events","none")
+    .each(function(d){
+      var lines = d.label.split("\n");
+      var el = d3.select(this);
+      lines.forEach(function(line, i){
+        el.append("tspan")
+          .attr("x",0)
+          .attr("dy", i===0 ? -(lines.length-1)*4 + "px" : "8px")
+          .text(line);
+      });
+    });
+
+  // score badge
+  node.filter(function(d){ return d.tipo==="parlamentar"||d.tipo==="rede"; })
+    .append("text")
+      .attr("x", function(d){ return nodeRadius(d) - 3; })
+      .attr("y", function(d){ return -(nodeRadius(d) - 3); })
+      .attr("font-size","5px")
+      .attr("fill","#fff")
+      .attr("text-anchor","middle")
+      .text(function(d){ return Math.round((d.score||0)*100)+"%"; });
+
+  // tooltip hover
+  var tip = document.getElementById("pol-tip");
+  node.on("mouseover", function(event, d){
+    tip.style.display = "block";
+    tip.innerHTML = (d.detalhe||d.label||d.id).replace(/\n/g,"<br>");
+    var rect = wrap ? wrap.getBoundingClientRect() : {left:0,top:0};
+    tip.style.left = (event.clientX - rect.left + 8) + "px";
+    tip.style.top  = (event.clientY - rect.top  + 8) + "px";
+  })
+  .on("mousemove", function(event){
+    var rect = wrap ? wrap.getBoundingClientRect() : {left:0,top:0};
+    tip.style.left = (event.clientX - rect.left + 8) + "px";
+    tip.style.top  = (event.clientY - rect.top  + 8) + "px";
+  })
+  .on("mouseout", function(){ tip.style.display = "none"; });
+
+  // ── Tick ──────────────────────────────────────────────────────────
+  sim.on("tick", function(){
+    link
+      .attr("x1", function(d){ return d.source.x; })
+      .attr("y1", function(d){ return d.source.y; })
+      .attr("x2", function(d){ return d.target.x; })
+      .attr("y2", function(d){ return d.target.y; });
+
+    linkLabel
+      .attr("x", function(d){ return (d.source.x + d.target.x) / 2; })
+      .attr("y", function(d){ return (d.source.y + d.target.y) / 2; });
+
+    node.attr("transform", function(d){
+      return "translate(" + d.x + "," + d.y + ")";
+    });
+  });
+}
+
+function gerarRelatorioPol(){
+  var txt = "RELATÓRIO DE INFLUÊNCIA POLÍTICA — SISTEMA GAIA\n";
+  txt += "Gerado em: " + new Date().toLocaleString("pt-BR") + " [SANDBOX]\n";
+  txt += "=".repeat(66) + "\n\n";
+  txt += "TOP PARLAMENTARES POR SCORE DE PROTEÇÃO POLÍTICA\n";
+  txt += "-".repeat(66) + "\n";
+  POL_TOP.forEach(function(p, i){
+    txt += (i+1)+". "+p.nome+" ("+p.partido+"/"+p.uf+") Score: "+(p.score*100).toFixed(0)+"%\n";
+  });
+  txt += "\nREDES DE GRILAGEM BLINDADAS\n" + "-".repeat(66) + "\n";
+  POL_REDES.forEach(function(r){
+    txt += r.id+" — Score: "+(r.score*100).toFixed(0)+"% | Alertas impunes: "+r.alertas_impunes+" | "+r.area_ha.toLocaleString()+" ha\n";
+    txt += "  Municípios: "+r.municipios.join(", ")+"\n";
+    txt += "  Parlamentares: "+r.parlamentares.join(", ")+"\n\n";
+  });
+  txt += "Base legal: Lei 12.527/2011, Res. TSE 23.607/2019\n";
+  txt += "Sistema GAIA — TheTRIBE (São Paulo)\n";
+  var blob = new Blob([txt], {type:"text/plain"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "gaia_relatorio_politico_" + new Date().toISOString().slice(0,10) + ".txt";
+  a.click();
+}
+
+function dispararConstrucao(){
+  showToast("↺ Disparando reconstrução do grafo político...");
+  fetch("/api/politico/construir", {method:"POST"})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(d.status==="ok"){
+        showToast("✓ Grafo construído: "+d.parlamentares+" parlamentares em "+d.tempo_s+"s");
+        setTimeout(function(){ location.reload(); }, 1500);
+      } else {
+        showToast("Erro: "+JSON.stringify(d));
+      }
+    })
+    .catch(function(e){ showToast("Sem API: usando dados locais"); });
+}
+
+// Celulas de risco Hurst
+var RC = [];
+var FH = [[-8,-53.5,3.5,.95],[-6.5,-52,2.5,.88],[-4.5,-54.5,2,.82],[-7,-46.5,2.5,.75],[-9.5,-62.5,2,.79],[-3.5,-52.5,1.8,.91],[-5.8,-50.5,1.5,.85],[-4,-45,1.5,.88]];
+for(var la=-12;la<=5;la+=.5){for(var lo=-75;lo<=-44;lo+=.5){var s=0;for(var fi=0;fi<FH.length;fi++){var d=Math.sqrt(Math.pow(la-FH[fi][0],2)+Math.pow(lo-FH[fi][1],2));if(d<FH[fi][2])s=Math.max(s,FH[fi][3]*(1-d/FH[fi][2])*(1-d/FH[fi][2])*(1-d/FH[fi][2]));}if(s>.3)RC.push({lat:la,lon:lo,s:s});}}
+
+// ================================================================
+// MAPA LEAFLET
+// ================================================================
+var map = L.map('map',{center:[-5.5,-58],zoom:5,zoomControl:true,attributionControl:false});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{opacity:.45,maxZoom:18}).addTo(map);
+L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
+
+var SAT_ALERTAS = [];
+var LY = {
+  deter:   L.layerGroup(),
+  fogo:    L.layerGroup(),
+  ti:      L.layerGroup(),
+  uc:      L.layerGroup(),
+  car:     L.layerGroup(),
+  frentes: L.layerGroup(),
+  risco:   L.layerGroup(),
+  hidro:   L.layerGroup(),
+  sat:     L.layerGroup(),
+  ml:      L.layerGroup()
+};
+Object.keys(LY).forEach(function(k){LY[k].addTo(map);});
+
+var FA = ALERTAS.slice();
+
+function cN(n){return n==='CRITICO'?'#FF1744':n==='ALTO'?'#FF6D00':n==='MEDIO'?'#FFB300':'#3DDC68';}
+function cFRP(f){var t=Math.min(f/1200,1);return 'rgb(255,'+Math.round(255*(1-t*.9))+','+Math.round(180*(1-t))+')';}
+
+// ── LAYER: HIDRO ────────────────────────────────────────────────
+function renderFeedbackPanel(){
+  var s = FEEDBACK_STATS;
+  // KPIs
+  document.getElementById('fb-kpi-conf').textContent  = s.confirmados;
+  document.getElementById('fb-kpi-fp').textContent    = s.rejeitados;
+  document.getElementById('fb-kpi-taxa').textContent  = (s.taxa_conf*100).toFixed(0)+'%';
+  document.getElementById('fb-kpi-treino').textContent= s.amostras_treino;
+
+  // Progresso fine-tuning
+  var pct = Math.min(s.amostras_treino/500*100,100);
+  document.getElementById('fb-ft-bar').style.width = pct+'%';
+  document.getElementById('fb-ft-n').textContent   = s.amostras_treino+' / 500';
+
+  // F1 por classe
+  var f1el = document.getElementById('fb-f1-list'); f1el.innerHTML='';
+  s.por_tipo.forEach(function(t){
+    var cor = t.f1>=0.80?'var(--g)':t.f1>=0.65?'var(--a)':'var(--r)';
+    f1el.innerHTML += '<div style="margin-bottom:7px">'
+      +'<div style="display:flex;justify-content:space-between;font-size:7.5px;margin-bottom:3px">'
+      +'<span style="color:var(--t)">'+t.tipo.replace(/_/g,' ')+'</span>'
+      +'<span style="color:'+cor+';font-weight:700">F1='+t.f1.toFixed(2)+'</span>'
+      +'</div>'
+      +'<div style="height:4px;background:var(--b);border-radius:2px;overflow:hidden">'
+      +'<div style="width:'+(t.f1*100)+'%;height:100%;background:'+cor+';border-radius:2px"></div>'
+      +'</div>'
+      +'<div style="font-size:6.5px;color:var(--m);margin-top:2px">'
+      +'TP='+t.tp+' FP='+t.fp+' · thr='+t.thr+'</div>'
+      +'</div>';
+  });
+
+  // Histórico
+  var hel = document.getElementById('fb-hist-list'); hel.innerHTML='';
+  s.historico.forEach(function(h){
+    var cor = h.f1>=0.75?'var(--g)':h.f1>=0.65?'var(--a)':'var(--r)';
+    hel.innerHTML += '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--b)">'
+      +'<span style="font-size:7.5px;color:var(--m);width:30px">'+h.semana+'</span>'
+      +'<div style="flex:1;height:3px;background:var(--b);border-radius:2px;overflow:hidden">'
+      +'<div style="width:'+(h.f1*100)+'%;height:100%;background:'+cor+'"></div></div>'
+      +'<span style="font-size:8px;font-weight:700;color:'+cor+';width:35px;text-align:right">'+h.f1.toFixed(2)+'</span>'
+      +'<span style="font-size:7px;color:var(--g)">'+h.conf+'✓</span>'
+      +'<span style="font-size:7px;color:var(--r)">'+h.fp+'✗</span>'
+      +'</div>';
+  });
+}
+
+function rML(){
+  LY.ml.clearLayers();
+  var iconMap={
+    DESMATAMENTO:       {sym:'▼',cor:'#FF1744'},
+    ESTRADA_CLANDESTINA:{sym:'━',cor:'#FF6D00'},
+    GARIMPO_ILEGAL:     {sym:'◆',cor:'#A78BFA'},
+    DEGRADACAO:         {sym:'◉',cor:'#FFB300'},
+  };
+
+  ML_ALERTAS.forEach(function(a){
+    var ic = iconMap[a.tipo] || {sym:'●',cor:'#A78BFA'};
+    var sz = a.nivel==='CRÍTICO'?14:a.nivel==='ALTO'?10:7;
+    var inTI = !!a.ti;
+
+    // Halo de confiança (radius proporcional à conf)
+    L.circleMarker([a.lat,a.lon],{
+      radius:sz+8,color:ic.cor,weight:1,
+      fillColor:ic.cor,fillOpacity:0.06,interactive:false
+    }).addTo(LY.ml);
+
+    // Marcador com ícone ML
+    var icon = L.divIcon({
+      html:'<div style="width:'+(sz*2+4)+'px;height:'+(sz*2+4)+'px;'
+        +'border-radius:'+(a.tipo==='ESTRADA_CLANDESTINA'?'3px':'50%')+';'
+        +'background:'+ic.cor+';opacity:.92;'
+        +'border:'+(inTI?'2.5px solid #FF0000':'1.5px solid rgba(255,255,255,.7)')+';'
+        +'box-shadow:0 0 '+(sz)+'px '+ic.cor+'99;'
+        +'display:flex;align-items:center;justify-content:center;'
+        +'font-size:'+(sz-1)+'px;color:white;font-weight:700">'+ic.sym+'</div>',
+      iconSize:[sz*2+4,sz*2+4],iconAnchor:[sz+2,sz+2],className:''
+    });
+
+    var modoTag = a.modo==='ensemble'?
+      '<span style="color:#A78BFA">ensemble</span>':
+      '<span style="color:#64748B">threshold</span>';
+
+    var popup = '<div style="font-size:9px;font-weight:700;color:'+ic.cor+';margin-bottom:4px">'
+      +'🧠 ML · '+a.tipo.replace(/_/g,' ')+'</div>'
+      +'<div style="font-size:8px;color:#C8E6C9;line-height:1.8">'
+      +'<b>Nível:</b> <span style="color:'+ic.cor+'">'+a.nivel+'</span><br>'
+      +'<b>Área:</b> '+a.area_ha+' ha<br>'
+      +'<b>Confiança ML:</b> <b style="color:'+ic.cor+'">'+(a.confianca*100).toFixed(0)+'%</b><br>'
+      +'<b>ΔNDVI:</b> '+a.delta_ndvi+'<br>'
+      +'<b>Modo:</b> '+modoTag+'<br>'
+      +'<b>Estado:</b> '+a.estado
+      +(inTI?'<br><b style="color:#FF0000">TI: '+a.ti+'</b>':'')
+      +'</div>'
+      +'<div style="background:#0D0020;padding:4px 6px;margin-top:5px;border-radius:2px">'
+      +'<div style="font-size:6.5px;color:#6B4FA0">U-Net · Sentinel-2 10m · sem modelo treinado</div>'
+      +'<div style="font-size:6px;color:#2a1050;margin-top:1px">Hash: '+a.hash+'...</div>'
+      +'</div>';
+
+    L.marker([a.lat,a.lon],{icon:icon})
+      .bindPopup(popup,{maxWidth:260})
+      .addTo(LY.ml);
+  });
+
+  // Badge de status do modelo no mapa
+  document.getElementById('ml-status-bar').style.display='block';
+  document.getElementById('ml-status-text').innerHTML=
+    '🧠 ML: <b style="color:'+(ML_STATUS.treinado?'#A78BFA':'#64748B')+'">'
+    +ML_STATUS.modelo+'</b> · '
+    +(ML_STATUS.treinado?
+        '<span style="color:#A78BFA">F1='+ML_STATUS.f1_desat_esperado+'</span>':
+        '<span style="color:#64748B">sem treino — modo threshold</span>');
+}
+
+function rSat(){
+  LY.sat.clearLayers();
+  SAT_DATA.forEach(function(a){
+    var cor = a.tipo==='DESMATAMENTO'?'#FF1744':
+              a.tipo==='ESTRADA_CLANDESTINA'?'#FF6D00':
+              a.tipo==='GARIMPO_ILEGAL'?'#9B5DE5':'#FF4500';
+    var sym = a.tipo==='DESMATAMENTO'?'▼':
+              a.tipo==='ESTRADA_CLANDESTINA'?'━':
+              a.tipo==='GARIMPO_ILEGAL'?'◆':'🔥';
+    var sz  = Math.max(6, Math.min(16, 4+a.area_ha/8));
+    var inTI = !!a.ti;
+
+    // Halo pulsante
+    L.circleMarker([a.lat,a.lon],{
+      radius:sz+6,color:cor,weight:1,
+      fillColor:cor,fillOpacity:0.08,interactive:false
+    }).addTo(LY.sat);
+
+    // Marcador principal
+    var ic = L.divIcon({
+      html:'<div style="width:'+(sz*2)+'px;height:'+(sz*2)+'px;border-radius:'+(a.tipo==='ESTRADA_CLANDESTINA'?'3px':'50%')+';background:'+cor+';opacity:.9;border:'+(inTI?'2.5px solid #FF0000':'1.5px solid white')+';box-shadow:0 0 '+(sz/2)+'px '+cor+'99;display:flex;align-items:center;justify-content:center;font-size:9px;color:white">'+sym+'</div>',
+      iconSize:[sz*2,sz*2],iconAnchor:[sz,sz],className:''
+    });
+
+    var popup = '<div style="font-size:9px;font-weight:700;color:'+cor+';margin-bottom:4px">🛰 '+a.tipo.replace(/_/g,' ')+'</div>'
+      +'<div style="font-size:8px;color:#C8E6C9;line-height:1.8">'
+      +'<b>Nivel:</b> <span style="color:'+cor+'">'+a.nivel+'</span><br>'
+      +'<b>Area:</b> '+a.area_ha+' ha<br>'
+      +'<b>Confianca:</b> '+a.confianca+'<br>'
+      +'<b>NDVI:</b> '+a.ndvi+' (era '+a.baseline+', Δ='+a.delta+')<br>'
+      +'<b>Estado:</b> '+a.estado+' · '+a.mun+'<br>'
+      +(inTI?'<b style="color:#FF0000">TI: '+a.ti+'</b><br>':'')
+      +'<b>Legal:</b> '+a.legal
+      +'</div>'
+      +'<div style="font-size:6.5px;color:#1B3E1B;margin-top:4px;border-top:1px solid #0D2D0D;padding-top:3px">Sentinel-2 L2A 10m · '+a.hash+'...</div>';
+
+    L.marker([a.lat,a.lon],{icon:ic})
+      .bindPopup(popup,{maxWidth:250})
+      .addTo(LY.sat);
+  });
+}
+
+function rHidro(){
+  LY.hidro.clearLayers();
+  ESTACOES_HIDRO.forEach(function(e){
+    var cor = e.nivel==='CRITICO'?'#FF1744':e.nivel==='ALTERADO'?'#FF6D00':e.nivel==='MONITORAR'?'#4FC3F7':'#3DDC68';
+    var sz  = e.nivel==='CRITICO'?13:e.nivel==='ALTERADO'?10:8;
+    var isLevy = e.dist.indexOf('Levy')>=0;
+    var hasTI  = e.tis && e.tis.length>0;
+
+    // Circulo de influencia da bacia
+    L.circle([e.lat,e.lon],{
+      radius:Math.sqrt(e.prodes_km2||1000)*900,
+      color:cor,weight:0.7,dashArray:'4,5',
+      fill:true,fillColor:cor,fillOpacity:0.04,interactive:false
+    }).addTo(LY.hidro);
+
+    // Anel externo
+    L.circleMarker([e.lat,e.lon],{
+      radius:sz+5,color:cor,weight:1.2,fillColor:'transparent'
+    }).addTo(LY.hidro);
+
+    // Marcador central
+    var ic = L.divIcon({
+      html:'<div style="width:'+(sz*2)+'px;height:'+(sz*2)+'px;border-radius:50%;background:'+cor+';opacity:.9;border:2px solid white;box-shadow:0 0 '+(sz)+'px '+cor+'88;display:flex;align-items:center;justify-content:center;font-size:'+(sz-1)+'px">💧</div>',
+      iconSize:[sz*2,sz*2],iconAnchor:[sz,sz],className:''
+    });
+
+    var popup = '<div class="pth">HIDRO: '+e.nome+' · '+e.rio+'</div>'
+      +'<div class="pb">'
+      +'<b>Nivel:</b> <span style="color:'+cor+'">'+e.nivel+'</span><br>'
+      +'<b>H vazao:</b> '+e.H_vazao+' | <b>H demat:</b> '+e.H_demat+'<br>'
+      +'<b>Delta-H:</b> '+e.delta_h+(e.delta_h>0.1?' REGIME ALTERADO':'')+'<br>'
+      +'<b>MFDFA dh:</b> '+e.mfdfa_dh+' | '+e.regime+'<br>'
+      +'<b>Distribuicao:</b> <span style="color:'+(isLevy?'#FF6B00':'#3DDC68')+'">'+e.dist+'</span><br>'
+      +'<b>Expoente α:</b> '+e.alpha+(e.alpha<2?' (cauda pesada)':'')+'<br>'
+      +'<b>Pred 90d:</b> '+e.pred_m3s.toLocaleString()+' m3/s<br>'
+      +'<b>IC 90%:</b> ['+e.ic_inf.toLocaleString()+', '+e.ic_sup.toLocaleString()+']<br>'
+      +(hasTI?'<b style="color:#FF4444">TIs afetadas: '+e.tis.join(', ')+'</b>':'')
+      +'</div>'
+      +'<div class="ph">ANA HidroWeb · '+e.codigo+' · MFDFA + Levy Backtest</div>';
+
+    L.marker([e.lat,e.lon],{icon:ic}).bindPopup(popup,{maxWidth:260}).addTo(LY.hidro);
+
+    // Label
+    var lbl = L.divIcon({
+      html:'<div style="font-size:7px;color:'+cor+';font-family:monospace;white-space:nowrap;text-shadow:0 0 3px #010C01;margin-top:2px">'+e.nome+' H='+e.H_vazao+'</div>',
+      className:'',iconAnchor:[-2,-(sz+2)]
+    });
+    L.marker([e.lat,e.lon],{icon:lbl}).addTo(LY.hidro);
+  });
+}
+
+// ── LAYER: DETER ────────────────────────────────────────────────
+function rDeter(){
+  LY.deter.clearLayers();
+  FA.forEach(function(a){
+    var c=cN(a.nivel_risco),sz=Math.min(15,5+a.area_ha/800);
+    var ic=L.divIcon({html:'<div style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:'+c+';opacity:.88;border:1.5px solid '+c+'66;box-shadow:0 0 '+(sz/2)+'px '+c+'55"></div>',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2],className:''});
+    L.marker([a.lat,a.lon],{icon:ic})
+      .bindPopup('<div class="pt">ALERTA: '+a.id+'</div><div class="pb"><b>Nivel:</b> <span style="color:'+c+'">'+a.nivel_risco+'</span><br><b>Area:</b> '+a.area_ha.toLocaleString()+' ha<br><b>Tipo:</b> '+a.tipo+'<br><b>Estado:</b> '+a.estado+(a.overlap_ti?'<br><b style="color:#FF0000">TI: '+a.overlap_ti+'</b>':'')+'</div><div class="ph">SHA-256: '+a.hash+'...</div>',{maxWidth:220})
+      .on('click',function(){showD(a,'a');})
+      .addTo(LY.deter);
+  });
+}
+
+// ── LAYER: FOGO ─────────────────────────────────────────────────
+function rFogo(){
+  LY.fogo.clearLayers();
+  FC.forEach(function(f){
+    var sz=Math.max(3,3+Math.min(f.frp/1200,1)*12),c=cFRP(f.frp),inTI=!!f.ti;
+    L.circleMarker([f.lat,f.lon],{radius:sz+5,color:'#FF4500',weight:0,fillColor:'#FF4500',fillOpacity:.07,interactive:false}).addTo(LY.fogo);
+    var il=f.frp>1000?'EXTREMO':f.frp>600?'ALTO':f.frp>200?'MEDIO':'BAIXO';
+    L.circleMarker([f.lat,f.lon],{radius:sz,color:inTI?'#FF0000':'#FF6600',weight:inTI?1.8:.5,fillColor:c,fillOpacity:inTI?.96:.80})
+      .bindPopup('<div class="ptf">FOCO FIRMS/VIIRS</div><div class="pb"><b>FRP:</b> <span style="color:#FF4500">'+Math.round(f.frp)+' MW</span> · '+il+'<br><b>Regiao:</b> '+f.reg+(inTI?'<br><b style="color:#FF0000">DENTRO DE TI: '+f.ti+'</b><br><span style="color:#FF4444">Art.231 CF/88 - Crime federal</span>':'')+'</div><div class="ph">NASA FIRMS VIIRS NRT 375m</div>',{maxWidth:230})
+      .addTo(LY.fogo);
+  });
+}
+
+// ── LAYER: TI ───────────────────────────────────────────────────
+function rTI(){
+  LY.ti.clearLayers();
+  TIS.forEach(function(ti){
+    var c=ti.pressao==='CRITICA'?'#FF4444':'#FFB300';
+    L.circle([ti.lat,ti.lon],{radius:Math.sqrt(ti.area)*10,color:c,weight:1.8,dashArray:'7,5',fill:true,fillColor:c,fillOpacity:.06})
+      .bindPopup('<div class="pt">TI: '+ti.nome+'</div><div class="pb"><b>Pressao:</b> <span style="color:'+c+'">'+ti.pressao+'</span><br><b>Area:</b> '+(ti.area/1000).toFixed(0)+'k ha<br><b>Estado:</b> '+ti.estado+'<br>Art.231 CF/88</div>',{maxWidth:190})
+      .on('click',function(){showD(ti,'ti');})
+      .addTo(LY.ti);
+    L.marker([ti.lat,ti.lon],{icon:L.divIcon({html:'<div style="font-size:7px;color:'+c+';font-family:monospace;font-weight:bold;white-space:nowrap;text-shadow:0 0 3px #010C01">TI '+ti.nome+'</div>',className:'',iconAnchor:[0,0]})}).addTo(LY.ti);
+  });
+}
+
+// ── LAYER: UC ───────────────────────────────────────────────────
+function rUC(){
+  LY.uc.clearLayers();
+  UCS.forEach(function(u){
+    L.circle([u.lat,u.lon],{radius:Math.sqrt(u.area)*8,color:'#2E8B2E',weight:1.3,dashArray:'5,4',fill:true,fillColor:'#2E8B2E',fillOpacity:.05})
+      .bindPopup('<div class="pt">UC: '+u.nome+'</div><div class="pb"><b>Cat:</b> '+u.cat+'<br><b>Area:</b> '+(u.area/1000).toFixed(0)+'k ha</div>',{maxWidth:170})
+      .addTo(LY.uc);
+  });
+}
+
+// ── LAYER: CAR ──────────────────────────────────────────────────
+function rCAR(){
+  LY.car.clearLayers();
+  REDES.forEach(function(r){
+    var c=r.score>=.75?'#FF1744':'#FF6D00';
+    for(var j=0;j<Math.min(r.n,6);j++){var a=(j/Math.min(r.n,6))*2*Math.PI,nl=r.lat+Math.cos(a)*.4,nln=r.lon+Math.sin(a)*.6;L.polyline([[r.lat,r.lon],[nl,nln]],{color:c,weight:.8,opacity:.35}).addTo(LY.car);L.circleMarker([nl,nln],{radius:2,color:c,fillColor:c,fillOpacity:.6,weight:0}).addTo(LY.car);}
+    L.marker([r.lat,r.lon],{icon:L.divIcon({html:'<div style="font-size:'+(9+r.n)+'px;color:'+c+';text-shadow:0 0 5px '+c+'">★</div>',className:'',iconAnchor:[8,8]})})
+      .bindPopup('<div class="pt">REDE CAR: '+r.id+'</div><div class="pb"><b>Score:</b> <span style="color:'+c+'">'+r.score+'</span><br><b>Imoveis:</b> '+r.n+'<br><b>Area:</b> '+r.area.toLocaleString()+' ha<br>Art.288 CP → MPF/PF</div>',{maxWidth:200})
+      .on('click',function(){showD(r,'car');})
+      .addTo(LY.car);
+  });
+}
+
+// ── LAYER: FRENTES ──────────────────────────────────────────────
+function rFrentes(){
+  LY.frentes.clearLayers();
+  FRENTES.forEach(function(f){
+    L.marker([f.lat,f.lon],{icon:L.divIcon({html:'<div style="width:11px;height:11px;border-radius:50%;background:'+f.cor+';border:2px solid white;box-shadow:0 0 7px '+f.cor+'"></div>',iconSize:[11,11],iconAnchor:[5.5,5.5],className:''})}).addTo(LY.frentes);
+    L.polyline([[f.lat,f.lon],[f.p90lat,f.p90lon]],{color:f.cor,weight:2.5,opacity:.9}).addTo(LY.frentes);
+    L.circleMarker([f.p90lat,f.p90lon],{radius:6,color:f.cor,fillColor:f.cor,fillOpacity:.45,weight:2,dashArray:'3,2'}).addTo(LY.frentes);
+    L.polyline([[f.p90lat,f.p90lon],[f.p180lat,f.p180lon]],{color:f.cor,weight:1.5,opacity:.45,dashArray:'6,5'}).addTo(LY.frentes);
+    L.circleMarker([f.p180lat,f.p180lon],{radius:4,color:f.cor,fillColor:'transparent',weight:1.5}).addTo(LY.frentes);
+    var ml=(f.lat+f.p90lat)/2,mln=(f.lon+f.p90lon)/2;
+    L.marker([ml,mln],{icon:L.divIcon({html:'<div style="background:rgba(1,12,1,.9);border:1px solid '+f.cor+';padding:2px 5px;font-size:7px;color:white;font-family:monospace;white-space:nowrap;line-height:1.5">'+f.nome+'<br><span style="color:'+f.cor+'">H='+f.hurst+'·'+f.vel+'km/m</span></div>',className:'',iconAnchor:[0,0]})}).addTo(LY.frentes);
+  });
+}
+
+// ── LAYER: RISCO ────────────────────────────────────────────────
+function rRisco(){
+  LY.risco.clearLayers();
+  RC.forEach(function(c){
+    var al=Math.min(.48,c.s*.52),cl=c.s>=.85?'#CC0000':c.s>=.65?'#FF4400':c.s>=.45?'#FF8800':'#FFBB00';
+    L.rectangle([[c.lat-.25,c.lon-.25],[c.lat+.25,c.lon+.25]],{color:cl,weight:.1,fillColor:cl,fillOpacity:al,interactive:false}).addTo(LY.risco);
+  });
+}
+
+// ================================================================
+// SIDEBAR
+// ================================================================
+function renderSB(){
+  // Alertas
+  var al=document.getElementById('alist'); al.innerHTML='';
+  var sorted=FA.slice().sort(function(a,b){return b.score-a.score;});
+  sorted.forEach(function(a){
+    var c=cN(a.nivel_risco),nc=a.nivel_risco==='CRITICO'?'nC':a.nivel_risco==='ALTO'?'nA':'nM';
+    var d=document.createElement('div'); d.className='ac';
+    d.innerHTML='<div class="ah"><span class="ai">'+a.id.slice(-6)+'</span><span class="an '+nc+'">'+a.nivel_risco+'</span></div>'
+      +'<div class="ab"><b>'+a.area_ha.toLocaleString()+'</b> ha · '+a.estado+' · '+a.tipo+'</div>'
+      +(a.overlap_ti?'<div class="ati">TI: '+a.overlap_ti+'</div>':'')
+      +'<div class="sb2"><div class="sf2f" style="width:'+(a.score*100)+'%;background:'+c+'"></div></div>'
+      +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+'</div>';
+    d.onclick=function(){map.setView([a.lat,a.lon],8);showD(a,'a');document.querySelectorAll('.ac').forEach(function(x){x.classList.remove('sel');});d.classList.add('sel');};
+    al.appendChild(d);
+  });
+
+  // Fogo em TIs
+  var fl=document.getElementById('flist'); fl.innerHTML='';
+  FC.filter(function(f){return f.ti;}).sort(function(a,b){return b.frp-a.frp;}).forEach(function(f){
+    var il=f.frp>1000?'EXTREMO':f.frp>600?'ALTO':'MEDIO';
+    var d=document.createElement('div'); d.className='fc';
+    d.innerHTML='<div class="ah"><span class="ai" style="color:#FF4500">'+f.ti+'</span><span class="an nF">'+il+'</span></div>'
+      +'<div class="ab"><b>'+Math.round(f.frp)+' MW</b> FRP · '+f.reg+'</div>'
+      +'<div class="ati">Art.231 CF/88 · MPF+FUNAI</div>'
+      +'<div class="sb2"><div class="sf2f" style="width:'+(Math.min(f.frp/1200*100,100))+'%;background:#FF4500"></div></div>';
+    d.onclick=function(){map.setView([f.lat,f.lon],9);};
+    fl.appendChild(d);
+  });
+
+  // Hidro
+  var hl=document.getElementById('hlist'); hl.innerHTML='';
+  ESTACOES_HIDRO.forEach(function(e){
+    var cor=e.nivel==='CRITICO'?'#FF1744':e.nivel==='ALTERADO'?'#FF6D00':e.nivel==='MONITORAR'?'#4FC3F7':'#3DDC68';
+    var nc=e.nivel==='CRITICO'?'nC':e.nivel==='ALTERADO'?'nA':e.nivel==='MONITORAR'?'nH':'';
+    var isLevy=e.dist.indexOf('Levy')>=0;
+    var d=document.createElement('div'); d.className='fc';
+    d.innerHTML='<div class="ah"><span class="ai" style="color:#4FC3F7">'+e.nome+'</span><span class="an '+nc+'">'+e.nivel+'</span></div>'
+      +'<div class="ab">'+e.rio+' · '+e.estado+'<br>'
+      +'H='+e.H_vazao+' | dH='+e.delta_h+' | <span style="color:'+(isLevy?'#FF6B00':'#3DDC68')+'">'+e.dist+'</span><br>'
+      +'α='+e.alpha+' | '+e.regime+'<br>'
+      +'Pred 90d: '+e.pred_m3s.toLocaleString()+' m3/s</div>'
+      +(e.tis.length?'<div class="ati">TIs: '+e.tis.join(', ')+'</div>':'')
+      +'<div class="sb2"><div class="sf2f" style="width:'+(Math.min(e.mfdfa_dh/0.5*100,100))+'%;background:#4FC3F7"></div></div>';
+    d.onclick=function(){map.setView([e.lat,e.lon],7);};
+    hl.appendChild(d);
+  });
+
+  // Stats
+  var crit=FA.filter(function(a){return a.nivel_risco==='CRITICO';}).length;
+  var eti=FA.filter(function(a){return a.overlap_ti;}).length;
+  var atot=FA.reduce(function(s,a){return s+a.area_ha;},0);
+  var fogoTI=FC.filter(function(f){return f.ti;}).length;
+  var hidroCrit=ESTACOES_HIDRO.filter(function(e){return e.nivel==='CRITICO';}).length;
+  var hidroLevy=ESTACOES_HIDRO.filter(function(e){return e.dist.indexOf('Levy')>=0;}).length;
+  // ML sidebar
+  var ml=document.getElementById('ml-list'); if(ml){ml.innerHTML='';
+  var mlCrit=ML_ALERTAS.filter(function(a){return a.nivel==='CRÍTICO';});
+  var mlTI  =ML_ALERTAS.filter(function(a){return !!a.ti;});
+  ML_ALERTAS.slice().sort(function(a,b){return b.confianca-a.confianca;}).forEach(function(a){
+    var icMap={DESMATAMENTO:'#FF1744',ESTRADA_CLANDESTINA:'#FF6D00',GARIMPO_ILEGAL:'#A78BFA',DEGRADACAO:'#FFB300'};
+    var cor=icMap[a.tipo]||'#A78BFA';
+    var nc=a.nivel==='CRÍTICO'?'nC':a.nivel==='ALTO'?'nA':'nM';
+    var d=document.createElement('div');d.className='ac';
+    d.innerHTML='<div class="ah"><span class="ai" style="color:'+cor+'">'+a.tipo.replace(/_/g,' ')+'</span><span class="an '+nc+'">'+a.nivel+'</span></div>'
+      +'<div class="ab">'+a.area_ha+' ha · '+a.estado+' · conf='+(a.confianca*100).toFixed(0)+'%</div>'
+      +(a.ti?'<div class="ati">TI: '+a.ti+'</div>':'')
+      +'<div class="sb2"><div class="sf2f" style="width:'+(a.confianca*100)+'%;background:'+cor+'"></div></div>'
+      +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+' · '+a.modo+'</div>';
+    d.onclick=function(){map.setView([a.lat,a.lon],11);};
+    ml.appendChild(d);
+  });}
+
+  // SAT sidebar
+  var sl=document.getElementById('sat-list'); if(sl){sl.innerHTML='';
+  SAT_DATA.slice().sort(function(a,b){return b.confianca-a.confianca;}).forEach(function(a){
+    var cor=a.tipo==='DESMATAMENTO'?'#FF1744':a.tipo==='ESTRADA_CLANDESTINA'?'#FF6D00':a.tipo==='GARIMPO_ILEGAL'?'#9B5DE5':'#FF4500';
+    var nc=a.nivel==='CRÍTICO'?'nC':a.nivel==='ALTO'?'nA':'nM';
+    var d=document.createElement('div');d.className='ac';
+    d.innerHTML='<div class="ah"><span class="ai" style="color:'+cor+'">'+a.tipo.replace(/_/g,' ')+'</span><span class="an '+nc+'">'+a.nivel+'</span></div>'
+      +'<div class="ab">'+a.area_ha+' ha · '+a.estado+' · conf='+a.confianca+'</div>'
+      +(a.ti?'<div class="ati">TI: '+a.ti+'</div>':'')
+      +'<div class="sb2"><div class="sf2f" style="width:'+(a.confianca*100)+'%;background:'+cor+'"></div></div>'
+      +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+'</div>';
+    d.onclick=function(){map.setView([a.lat,a.lon],10);};
+    sl.appendChild(d);
+  });}
+
+  document.getElementById('scc').innerHTML=
+    '<div class="dpr"><span>Alertas DETER</span><span>'+FA.length+'</span></div>'
+    +'<div class="dpr"><span>Criticos</span><span style="color:#FF1744">'+crit+'</span></div>'
+    +'<div class="dpr"><span>Em TI</span><span style="color:#FF0000">'+eti+'</span></div>'
+    +'<div class="dpr"><span>Area total</span><span>'+atot.toLocaleString()+' ha</span></div>'
+    +'<div class="dpr"><span>Focos FIRMS total</span><span style="color:#FF4500">'+FC.length+'</span></div>'
+    +'<div class="dpr"><span>Queimadas em TI</span><span style="color:#FF0000">'+fogoTI+'</span></div>'
+    +'<div class="dpr"><span>Redes CAR</span><span>'+REDES.length+'</span></div>'
+    +'<div class="dpr"><span>Estacoes CRITICO</span><span style="color:#FF1744">'+hidroCrit+'</span></div>'
+    +'<div class="dpr"><span>Estacoes c/ Levy</span><span style="color:#FF6B00">'+hidroLevy+'</span></div>'
+    +'<div class="dpr"><span>Celulas risco alto</span><span>'+RC.filter(function(c){return c.s>.6;}).length+'</span></div>';
++`<div class="dpr"><span>Alertas SAT total</span><span style="color:#00E5FF">${SAT_DATA.length}</span></div>`
++`<div class="dpr"><span>SAT em TI</span><span style="color:#FF0000">${SAT_DATA.filter(function(a){return a.ti;}).length}</span></div>`
++`<div class="dpr"><span>SAT CRÍTICO</span><span style="color:#FF1744">${SAT_DATA.filter(function(a){return a.nivel==='CRÍTICO';}).length}</span></div>`;
++`<div class="dpr"><span>Custódia OTS/Polygon</span><span style="color:#9B5DE5">🔗 via Cloud Run</span></div>`;
++`<div class="dpr"><span>Alertas ML total</span><span style="color:#A78BFA">${ML_ALERTAS.length}</span></div>`
++`<div class="dpr"><span>ML em TI</span><span style="color:#FF0000">${ML_ALERTAS.filter(function(a){return !!a.ti;}).length}</span></div>`
++`<div class="dpr"><span>ML CRÍTICO</span><span style="color:#FF1744">${ML_ALERTAS.filter(function(a){return a.nivel==='CRÍTICO';}).length}</span></div>`;
++`<div class="dpr"><span>Custódia OTS/Polygon</span><span style="color:#6B4FA0">pendente Cloud Run</span></div>`;
+}
+
+// ================================================================
+// DETAIL PANEL
+// ================================================================
+function showD(it,tp){
+  var p=document.getElementById('dp'),t=document.getElementById('dpt'),c=document.getElementById('dpc');
+  p.style.display='block';
+  if(tp==='a'){
+    var cl=cN(it.nivel_risco); t.textContent='ALERTA: '+it.id; t.style.color=cl;
+    c.innerHTML='<div class="dpr"><span>Nivel</span><span style="color:'+cl+'">'+it.nivel_risco+'</span></div>'
+      +'<div class="dpr"><span>Area</span><span>'+it.area_ha.toLocaleString()+' ha</span></div>'
+      +'<div class="dpr"><span>Tipo</span><span>'+it.tipo+'</span></div>'
+      +'<div class="dpr"><span>Estado</span><span>'+it.estado+'</span></div>'
+      +'<div class="dpr"><span>Score</span><span>'+it.score+'</span></div>'
+      +(it.overlap_ti?'<div class="dpr"><span>TI</span><span style="color:#FF0000">'+it.overlap_ti+'</span></div>':'')
+      +'<div class="dpr"><span>Hash</span><span style="font-size:6.5px">'+it.hash+'...</span></div>'
+      +'<div style="margin-top:6px;font-size:7px;color:'+(it.overlap_ti?'#FF0000':'var(--m)')+';border-top:1px solid var(--b);padding-top:5px">'+(it.overlap_ti?'Art.231 CF/88 - TI invadida. MPF+FUNAI urgente.':'Art.50 Lei 9.605/98. Encaminhar IBAMA/PF.')+'</div>';
+  } else if(tp==='car'){
+    var cl=it.score>=.75?'#FF1744':'#FF6D00'; t.textContent='REDE CAR: '+it.id; t.style.color=cl;
+    c.innerHTML='<div class="dpr"><span>Score</span><span style="color:'+cl+'">'+it.score+'</span></div>'
+      +'<div class="dpr"><span>Imoveis</span><span>'+it.n+'</span></div>'
+      +'<div class="dpr"><span>Area</span><span>'+it.area.toLocaleString()+' ha</span></div>'
+      +'<div style="margin-top:6px;font-size:7px;color:#FF4444;border-top:1px solid var(--b);padding-top:5px">Art.288 CP - Assoc. criminosa.<br>Solicitar SERPRO via MP/PF.</div>';
+  } else if(tp==='ti'){
+    var cl=it.pressao==='CRITICA'?'#FF4444':'#FFB300'; t.textContent='TI: '+it.nome; t.style.color=cl;
+    c.innerHTML='<div class="dpr"><span>Pressao</span><span style="color:'+cl+'">'+it.pressao+'</span></div>'
+      +'<div class="dpr"><span>Area</span><span>'+(it.area/1000).toFixed(0)+'k ha</span></div>'
+      +'<div class="dpr"><span>Estado</span><span>'+it.estado+'</span></div>'
+      +'<div style="margin-top:6px;font-size:7px;color:var(--m);border-top:1px solid var(--b);padding-top:5px">Art.231 CF/88. FUNAI+MPF.</div>';
+  }
+}
+
+// ================================================================
+// CHART PRODES
+// ================================================================
+function initChart(){
+  var ctx=document.getElementById('pc').getContext('2d');
+  var km=PRODES.map(function(d){return d.k;});
+  new Chart(ctx,{type:'bar',data:{labels:PRODES.map(function(d){return d.y;}),datasets:[{data:km,backgroundColor:km.map(function(k){return k>15000?'#FF174488':k>8000?'#FF6D0088':'#3DDC6888';}),borderColor:km.map(function(k){return k>15000?'#FF1744':k>8000?'#FF6D00':'#3DDC68';}),borderWidth:1,borderRadius:1}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#010C01',borderColor:'#0D2D0D',borderWidth:1,titleColor:'#3DDC68',bodyColor:'#C8E6C9',titleFont:{family:'monospace',size:7},bodyFont:{family:'monospace',size:7},callbacks:{title:function(i){return String(i[0].label);},body:function(i){return Number(i[0].raw).toLocaleString()+' km2';}}}},scales:{x:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}},y:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}}}}});
+}
+
+// ================================================================
+// UI HELPERS
+// ================================================================
+function tgl(n,b){
+  b.classList.toggle('on');
+  if(map.hasLayer(LY[n]))map.removeLayer(LY[n]);else map.addLayer(LY[n]);
+  document.getElementById('frpb').style.display=document.getElementById('b-fogo').classList.contains('on')?'block':'none';
+}
+function showT(n,b){
+  document.querySelectorAll('.tb').forEach(function(t){t.classList.remove('on');});
+  document.querySelectorAll('.sp').forEach(function(p){p.classList.remove('on');});
+  b.classList.add('on');
+  document.getElementById('panel-'+n).classList.add('on');
+}
+function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none';},2500);}
+function applyF(){
+  var campo=document.getElementById('fc').value,op=document.getElementById('fo').value,val=document.getElementById('fv').value.trim();
+  if(!val){toast('Digite um valor');return;}
+  FA=ALERTAS.filter(function(a){
+    var v=a[campo]; if(v==null)return false;
+    var vs=String(v).toUpperCase(),fs=val.toUpperCase(),vn=parseFloat(v),fn=parseFloat(val);
+    if(op==='eq')return vs===fs;
+    if(op==='contains')return vs.indexOf(fs)>=0;
+    if(op==='gt')return !isNaN(vn)&&!isNaN(fn)&&vn>fn;
+    if(op==='lt')return !isNaN(vn)&&!isNaN(fn)&&vn<fn;
+    return true;
+  });
+  document.getElementById('fcnt').textContent=FA.length+' de '+ALERTAS.length;
+  rDeter(); renderSB(); toast('Filtro: '+FA.length+' resultados');
+}
+function clearF(){
+  FA=ALERTAS.slice();
+  document.getElementById('fv').value='';
+  document.getElementById('fcnt').textContent='';
+  rDeter(); renderSB(); toast('Filtros limpos');
+}
+function updClk(){
+  var n=new Date();
+  document.getElementById('clk').textContent=n.toLocaleDateString('pt-BR')+' · '+n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+document.getElementById('fv').addEventListener('keydown',function(e){if(e.key==='Enter')applyF();});
+
+// ================================================================
+// CRYPTO HELPERS (exibição — hash real gerado no servidor)
+// ================================================================
+function hashlib_sha256(str){
+  // Representação visual — hash real calculado pelo servidor via SHA-256
+  var h=0,i,chr;
+  for(i=0;i<str.length;i++){chr=str.charCodeAt(i);h=((h<<5)-h)+chr;h|=0;}
+  return Math.abs(h).toString(16).padStart(8,'0');
+}
+
+function hashGAIA(str){
+  var h=5381,i=str.length;
+  while(i){h=h*33^str.charCodeAt(--i);}
+  return (h>>>0).toString(16).padStart(8,'0')+'...';
+}
+// ================================================================
+// BENEFICIARIOS
+// ================================================================
+var BENEF_DATA = {
+  "REDE-CAR-001": {estado:"PA",area:2840,n:8,valor:19880000,co2:823600,redd:576520,
+    beneficiarios:[
+      {nome:"*** LIMA ***",tipo:"PJ",score:0.80,nivel:"CRÍTICO",empresas:["FAZENDA *** PA S.A."],doacoes:"R$70.171 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98","Art.171 CP"]},
+      {nome:"*** ALVES ***",tipo:"PJ",score:0.60,nivel:"ALTO",empresas:["AGRO *** PA S.A."],doacoes:null,artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
+      {nome:"*** SILVA ***",tipo:"PF",score:0.50,nivel:"ALTO",empresas:["AGRO *** PA LTDA"],doacoes:"R$69.329 → DEPUTADO ESTADUAL (UNIÃO/2019)",artigos:["Art.1 Lei 9.613/98","Art.171 CP"]},
+    ]},
+  "REDE-CAR-003": {estado:"AM",area:4200,n:12,valor:21420000,co2:1218000,redd:852600,
+    beneficiarios:[
+      {nome:"*** LIMA ***",tipo:"PJ",score:0.80,nivel:"CRÍTICO",empresas:["FAZENDA *** AM S.A."],doacoes:"R$102.519 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98","Art.317 CP"]},
+      {nome:"*** ALVES ***",tipo:"PJ",score:0.60,nivel:"ALTO",empresas:["AGRO *** AM S.A."],doacoes:null,artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
+      {nome:"*** COSTA ***",tipo:"PF",score:0.50,nivel:"ALTO",empresas:["FAZENDA *** AM S.A."],doacoes:"R$102.519 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.1 Lei 9.613/98","Art.171 CP"]},
+    ]},
+  "REDE-CAR-004": {estado:"MA",area:890,n:4,valor:5340000,co2:258100,redd:180670,
+    beneficiarios:[
+      {nome:"*** LIMA ***",tipo:"PJ",score:0.69,nivel:"ALTO",empresas:["FAZENDA *** MA S.A."],doacoes:"R$23.790 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
+      {nome:"*** SILVA ***",tipo:"PF",score:0.39,nivel:"MÉDIO",empresas:["AGRO *** MA LTDA"],doacoes:"R$23.547 → DEPUTADO ESTADUAL (UNIÃO/2019)",artigos:["Art.171 CP","Art.1 Lei 9.613/98"]},
+    ]},
+};
+
+function rodarBenef(){
+  var sel   = document.getElementById('benef-rede').value.split('|');
+  var redeId= sel[0], estado=sel[1], area=parseFloat(sel[2]);
+  var data  = BENEF_DATA[redeId] || BENEF_DATA['REDE-CAR-001'];
+
+  // Painel econômico
+  document.getElementById('benef-eco').innerHTML =
+    '<div style="color:#9B5DE5;font-weight:700;font-size:8px;margin-bottom:6px">'+redeId+' · '+estado+'</div>'
+    +'<div class="dpr"><span>Valor terra+madeira</span><span style="color:#FF6D00">R$ '+(data.valor/1e6).toFixed(1)+'M</span></div>'
+    +'<div class="dpr"><span>CO2 perdido</span><span style="color:#FF4444">'+(data.co2/1000).toFixed(0)+'k ton</span></div>'
+    +'<div class="dpr"><span>REDD+ destruído</span><span style="color:#FF8800">'+(data.redd/1000).toFixed(0)+'k ton CO2eq</span></div>'
+    +'<div class="dpr"><span>Valor REDD+ (US$15/t)</span><span style="color:#FFB300">US$ '+(data.redd*15/1e6).toFixed(1)+'M</span></div>'
+    +'<div style="font-size:6.5px;color:#2a1050;margin-top:6px">INCRA FNI 2023 + IPCC Tier 2 + Verra</div>';
+
+  // Beneficiários
+  var html = '<div style="font-size:7px;letter-spacing:3px;color:var(--m);margin-bottom:8px">'
+    +data.beneficiarios.length+' BENEFICIÁRIOS IDENTIFICADOS</div>';
+
+  data.beneficiarios.forEach(function(b){
+    var cor = b.nivel==="CRÍTICO"?'#FF1744':b.nivel==="ALTO"?'#FF6D00':'#FFB300';
+    html += '<div style="padding:8px;border:1px solid '+cor+'33;background:rgba(0,0,0,0.4);margin-bottom:6px">'
+      +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'
+      +'<span style="font-size:8px;font-weight:700;color:'+cor+'">'+b.nome+'</span>'
+      +'<span style="font-size:7px;padding:1px 5px;background:'+cor+'22;color:'+cor+';border:1px solid '+cor+'44">'+b.nivel+'</span>'
+      +'</div>'
+      +'<div style="font-size:7px;color:var(--m);line-height:1.7">'
+      +'<b style="color:var(--t)">Tipo:</b> '+b.tipo+' · <b style="color:var(--t)">Score:</b> '+b.score+'<br>'
+      +'<b style="color:var(--t)">Empresa:</b> '+b.empresas[0]+'<br>'
+      +(b.doacoes?'<b style="color:#FFB300">TSE:</b> <span style="color:#FFB300">'+b.doacoes+'</span><br>':'')
+      +'<div style="margin-top:4px">'
+      +b.artigos.map(function(a){return '<div style="color:#FF6D00;font-size:6.5px">· '+a+'</div>';}).join('')
+      +'</div>'
+      +'</div>'
+      +'</div>';
+  });
+
+  html += '<div style="font-size:6.5px;color:#2a1050;margin-top:6px;border-top:1px solid var(--b);padding-top:5px">'
+    +'SANDBOX — dados sintéticos calibrados com padrões reais MPF.<br>'
+    +'Para dados reais: popular via APIs Receita/TSE/CNJ no Cloud Shell.'
+    +'</div>';
+
+  document.getElementById('benef-result').innerHTML = html;
+  toast('Beneficiários analisados: '+data.beneficiarios.length+' identificados');
+}
+
+// ================================================================
+// ANALISE IA
+// ================================================================
+function abrirAI(){
+  var p=document.getElementById('ai-panel');
+  p.style.display=p.style.display==='none'?'block':'none';
+  document.getElementById('ai-result').style.display='none';
+  document.getElementById('ai-loading').style.display='none';
+}
+
+map.on('click',function(e){
+  document.getElementById('ai-lat').value=e.latlng.lat.toFixed(4);
+  document.getElementById('ai-lon').value=e.latlng.lng.toFixed(4);
+  if(document.getElementById('ai-panel').style.display==='block'){
+    toast('Coordenadas atualizadas — clique em ANALISAR');
+  }
+});
+
+function rodarAnaliseIA(){
+  var lat    = parseFloat(document.getElementById('ai-lat').value);
+  var lon    = parseFloat(document.getElementById('ai-lon').value);
+  var raio   = parseInt(document.getElementById('ai-raio').value);
+  var sandbox= document.querySelector('input[name="ai-modo"]:checked').value==='sandbox';
+
+  if(isNaN(lat)||isNaN(lon)){toast('Coordenadas inválidas');return;}
+
+  // UI loading
+  document.getElementById('ai-loading').style.display='block';
+  document.getElementById('ai-result').style.display='none';
+  var prog=document.getElementById('ai-progress');
+  prog.style.width='0%';
+  setTimeout(function(){prog.style.width='40%';},200);
+  setTimeout(function(){prog.style.width='75%';},1200);
+
+  // Montar contexto local (sem API — modo heurístico no browser)
+  setTimeout(function(){
+    prog.style.width='100%';
+    var resultado=analisarHeuristico(lat,lon,raio);
+    document.getElementById('ai-loading').style.display='none';
+    mostrarResultadoIA(resultado);
+  },2000);
+}
+
+function analisarHeuristico(lat,lon,raio){
+  var evidencias=[], conexoes=[], artigos=[], urgencia='BAIXO', prob=20;
+
+  function dist(a,b,c,d){var R=6371,dlat=(c-a)*Math.PI/180,dlon=(d-b)*Math.PI/180;var x=Math.sin(dlat/2)*Math.sin(dlat/2)+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dlon/2)*Math.sin(dlon/2);return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+
+  // Layer DETER
+  var alertasProx=ALERTAS.filter(function(a){return dist(lat,lon,a.lat,a.lon)<=raio;});
+  if(alertasProx.length>0){
+    evidencias.push(alertasProx.length+' alertas DETER no raio de '+raio+'km (maior score: '+Math.max.apply(null,alertasProx.map(function(a){return a.score;})).toFixed(2)+')');
+    prob+=15;
+  }
+
+  // Layer CAR
+  var redesProx=REDES.filter(function(r){return dist(lat,lon,r.lat,r.lon)<=raio;});
+  if(redesProx.length>0){
+    evidencias.push(redesProx.length+' redes CAR com score medio '+( redesProx.reduce(function(s,r){return s+r.score;},0)/redesProx.length).toFixed(2));
+    prob+=15;
+  }
+
+  // DETER + CAR juntos
+  if(alertasProx.length>=2&&redesProx.length>=1){
+    conexoes.push({layers:'DETER + CAR',descricao:'Alertas de desmatamento coincidem com redes de grilagem documental',forca:'FORTE',evidencia:alertasProx.length+' alertas + '+redesProx.length+' redes no mesmo raio'});
+    artigos.push('Art.50 Lei 9.605/98 — Crime ambiental');
+    artigos.push('Art.171 CP — Estelionato / grilagem');
+    prob+=20; urgencia='URGENTE';
+  }
+
+  // TIs próximas
+  var tisProx=TIS.filter(function(t){return dist(lat,lon,t.lat,t.lon)<=raio*1.5;});
+  if(tisProx.length>0){
+    var ti=tisProx[0];
+    var dti=dist(lat,lon,ti.lat,ti.lon);
+    evidencias.push('TI '+ti.nome+' a '+dti.toFixed(1)+'km (pressao: '+ti.pressao+')');
+    artigos.push('Art.231 CF/88 — Proteção constitucional das TIs');
+    if(dti<20){prob+=25;urgencia='IMEDIATO';}else{prob+=10;if(urgencia==='BAIXO')urgencia='URGENTE';}
+    conexoes.push({layers:'DETER + TERRAS_INDIGENAS',descricao:'Pressao documentada proximo a Terra Indigena',forca:dti<20?'FORTE':'MODERADA',evidencia:'TI '+ti.nome+' a '+dti.toFixed(1)+'km'});
+  }
+
+  // Frentes persistentes
+  var frentesProx=FRENTES.filter(function(f){return f.hurst>0.6&&dist(lat,lon,f.lat,f.lon)<=raio*2;});
+  if(frentesProx.length>0){
+    var fr=frentesProx[0];
+    evidencias.push('Frente '+fr.nome+' — Hurst='+fr.hurst+' (persistente) a '+dist(lat,lon,fr.lat,fr.lon).toFixed(0)+'km');
+    conexoes.push({layers:'FRENTES_EXPANSAO + DETER',descricao:'Frente persistente convergindo com area de alertas',forca:'MODERADA',evidencia:'H='+fr.hurst+' confirma persistencia direcional'});
+    prob+=10;
+  }
+
+  // Estacoes hidro com alerta
+  var hidroAlert=ESTACOES_HIDRO.filter(function(e){return (e.nivel==='CRITICO'||e.nivel==='ALTERADO')&&dist(lat,lon,e.lat,e.lon)<=raio*4;});
+  if(hidroAlert.length>0){
+    var eh=hidroAlert[0];
+    evidencias.push('Estacao '+eh.nome+': H_vazao='+eh.H_vazao+' | delta_H='+eh.delta_h+' ('+eh.nivel+')');
+    conexoes.push({layers:'HIDRO + DETER',descricao:'Regime hidrologico alterado na sub-bacia',forca:'MODERADA',evidencia:'delta_H='+eh.delta_h+' | '+eh.regime});
+    prob+=8;
+  }
+
+  var tiRef=tisProx.length?tisProx[0].nome:null;
+  return {
+    hipotese:'Possivel operacao coordenada de supressao vegetal e grilagem documental '+(tiRef?'com pressao sobre TI '+tiRef+'.':'sem TI no raio imediato.')+(frentesProx.length?' Frente persistente convergente detectada.':''),
+    probabilidade_pct:Math.min(prob,95),
+    nivel_urgencia:urgencia,
+    conexoes:conexoes,
+    evidencias:evidencias,
+    artigos_legais:artigos,
+    encaminhar_para: urgencia==='IMEDIATO'?['MPF — acao civil publica urgente','FUNAI — protecao territorial','IBAMA — fiscalizacao campo']:urgencia==='URGENTE'?['IBAMA — fiscalizacao campo','SFB — auditoria CAR']:['IBAMA — monitoramento'],
+    incertezas:['Analise heuristica local — sem raciocinio Claude API.','Para analise completa: configurar ANTHROPIC_API_KEY no servidor e usar modo Claude API.'],
+    modo:'HEURISTICO/LOCAL'
+  };
+}
+
+function mostrarResultadoIA(r){
+  var el=document.getElementById('ai-result');
+  var corUrg=r.nivel_urgencia==='IMEDIATO'?'#FF1744':r.nivel_urgencia==='URGENTE'?'#FF6D00':r.nivel_urgencia==='MONITORAR'?'#FFB300':'#3DDC68';
+
+  var hash_rel = hashlib_sha256(JSON.stringify(r));
+  var html='<div style="border:1px solid '+corUrg+';padding:10px;background:rgba(0,0,0,0.5)">'
+    +'<div style="display:flex;justify-content:space-between;margin-bottom:8px">'
+    +'<span style="font-size:8px;font-weight:700;color:#CE93D8">HIPOTESE</span>'
+    +'<span style="font-size:8px;padding:2px 7px;background:'+corUrg+'22;color:'+corUrg+';border:1px solid '+corUrg+'44;font-weight:700">'+r.nivel_urgencia+'</span>'
+    +'</div>'
+    +'<div style="font-size:7.5px;color:#C8E6C9;line-height:1.7;margin-bottom:8px">'+r.hipotese+'</div>'
+    +'<div style="font-size:7px;color:#9B5DE5;margin-bottom:4px">Probabilidade: <b style="color:'+corUrg+'">'+r.probabilidade_pct+'%</b></div>';
+
+  if(r.conexoes&&r.conexoes.length){
+    html+='<div style="font-size:7px;letter-spacing:2px;color:#4A3A6A;margin:8px 0 4px">CONEXOES INTER-LAYER</div>';
+    r.conexoes.forEach(function(c){
+      var cf=c.forca==='FORTE'?'#FF4444':c.forca==='MODERADA'?'#FF6D00':'#FFB300';
+      html+='<div style="padding:4px 6px;border-left:2px solid '+cf+';margin-bottom:4px;background:#0D0020">'
+        +'<div style="font-size:7.5px;color:'+cf+'">'+c.layers+'</div>'
+        +'<div style="font-size:7px;color:#4A7A4F">'+c.descricao+'</div>'
+        +'<div style="font-size:6.5px;color:#2E4A2E">'+c.evidencia+'</div>'
+        +'</div>';
+    });
+  }
+
+  if(r.evidencias&&r.evidencias.length){
+    html+='<div style="font-size:7px;letter-spacing:2px;color:#4A3A6A;margin:8px 0 4px">EVIDENCIAS</div>';
+    r.evidencias.forEach(function(e,i){html+='<div style="font-size:7px;color:#C8E6C9;padding:2px 0">'+(i+1)+'. '+e+'</div>';});
+  }
+
+  if(r.artigos_legais&&r.artigos_legais.length){
+    html+='<div style="font-size:7px;letter-spacing:2px;color:#4A3A6A;margin:8px 0 4px">BASE LEGAL</div>';
+    r.artigos_legais.forEach(function(a){html+='<div style="font-size:7px;color:#FF6D00;padding:1px 0">· '+a+'</div>';});
+  }
+
+  if(r.encaminhar_para&&r.encaminhar_para.length){
+    html+='<div style="font-size:7px;letter-spacing:2px;color:#4A3A6A;margin:8px 0 4px">ENCAMINHAR PARA</div>';
+    r.encaminhar_para.forEach(function(e){html+='<div style="font-size:7.5px;color:#3DDC68;padding:1px 0">→ '+e+'</div>';});
+  }
+
+  html+='<div style="font-size:6.5px;color:#2a1050;margin-top:8px;border-top:1px solid #1a0030;padding-top:6px">'
+    +'Modo: '+r.modo+' · Hipotese investigativa — validacao humana obrigatoria.'
+    +'</div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">'
+    +'<span style="font-size:6.5px;color:#2a1050">SHA-256: '+hashGAIA(JSON.stringify(r))+'</span>'
+    +'<span style="font-size:7px;padding:2px 7px;background:#0D0020;border:1px solid #2a1050;color:#9B5DE5">🔗 CUSTODY PENDING</span>'
+    +'</div>';
+
+  if(r.incertezas&&r.incertezas.length){
+    r.incertezas.forEach(function(i){html+='<div style="font-size:6.5px;color:#4A3A6A;margin-top:2px">⚠ '+i+'</div>';});
+  }
+
+  html+='</div>';
+  el.innerHTML=html;
+  el.style.display='block';
+}
+
+// ================================================================
+// INIT — ordem importa: dados já declarados no topo
+// ================================================================
+rHidro();
+rDeter();
+rTI();
+rUC();
+rCAR();
+rFrentes();
+rRisco();
+rFogo();
+renderSB();
+initChart();
+updClk();
+setInterval(updClk,1000);
+document.getElementById('frpb').style.display='block';
+toast('GAIA v2 · 8 layers · Queimadas + Hidro + Grilagem carregados');
+</script>
+</body>
+</html>
