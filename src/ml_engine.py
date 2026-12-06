@@ -94,8 +94,8 @@ import time
 import hashlib
 import sqlite3
 import struct
-import warnings
 import logging
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple, Union
@@ -104,8 +104,6 @@ from dataclasses import dataclass, field, asdict
 import numpy as np
 from scipy import ndimage
 from scipy.ndimage import label as scipy_label, zoom
-
-warnings.filterwarnings("ignore")
 
 # ── Imports opcionais — degradam graciosamente ─────────────────────
 try:
@@ -120,14 +118,14 @@ try:
         DEVICE = torch.device("mps")
     else:
         DEVICE = torch.device("cpu")
-except ImportError:
+except (ImportError, OSError, RuntimeError):
     HAS_TORCH = False
     DEVICE = None
 
 try:
     import segmentation_models_pytorch as smp
     HAS_SMP = True
-except ImportError:
+except (ImportError, OSError, RuntimeError):
     HAS_SMP = False
 
 try:
@@ -265,7 +263,7 @@ class AlertaML:
     tile_id:      str
     data_imagem:  str
     data_deteccao:str
-    delta_ndvi:   float
+    delta_ndvi:   Optional[float]
     estado:       str
     municipio:    str
     overlap_ti:   Optional[str]
@@ -275,7 +273,7 @@ class AlertaML:
     fonte:        str = "GAIA/ML/Sentinel-2"
 
     def __post_init__(self):
-        rec = f"{self.tile_id}|{self.data_imagem}|{self.lat:.5f}|{self.lon:.5f}"
+        rec = f"{self.fonte}|{self.tile_id}|{self.data_imagem}|{self.lat:.5f}|{self.lon:.5f}"
         self.hash_alerta = hashlib.sha256(rec.encode()).hexdigest()[:16]
 
     def nivel(self) -> str:
@@ -365,7 +363,7 @@ class GAIAUNet(nn.Module if HAS_TORCH else object):
         if device is None:
             device = DEVICE or torch.device("cpu")
         model = cls()
-        state  = torch.load(checkpoint_path, map_location=device)
+        state = torch.load(checkpoint_path, map_location=device, weights_only=True)
         # Suportar checkpoints com ou sem wrapper
         if "model_state_dict" in state:
             model.load_state_dict(state["model_state_dict"])
@@ -555,46 +553,21 @@ class GAIASegmenter:
         modo: str = "auto",         # "ml" / "threshold" / "ensemble" / "auto"
         limiar_conf: float = 0.55,  # limiar de confiança para gerar alerta
     ):
-        self.modo        = modo
+        self.modo        = "threshold"
         self.limiar_conf = limiar_conf
         self.model       = None
         self.model_ver   = "threshold-v1"
 
-        if modo in ("ml", "ensemble", "auto") and HAS_TORCH:
-            if checkpoint and Path(checkpoint).exists():
-                self._carregar_modelo(checkpoint)
-            elif HAS_SMP:
-                # Tentar SMP sem pesos (não baixar nada)
-                try:
-                    self.model     = build_model_smp(pretrained=False)
-                    self.model_ver = "unet-resnet34-nopretrain"
-                    self.modo      = "threshold"  # sem checkpoint = fallback
-                    logger.info("U-Net SMP inicializado (sem pesos pré-treinados)")
-                    logger.info("  → Treinar: python3 ml_engine.py --treinar --dados /dados")
-                except Exception:
-                    # Fallback para GAIAUNet próprio (sem dependência externa)
-                    try:
-                        self.model     = GAIAUNet(N_BANDS, N_CLASSES)
-                        self.model.to(DEVICE)
-                        self.model.eval()
-                        self.model_ver = "gaia-unet-scratch"
-                        self.modo      = "threshold"
-                        logger.info("GAIAUNet próprio inicializado (sem pré-treino)")
-                    except Exception as e:
-                        logger.warning(f"torch disponível mas modelo falhou: {e}")
-                        self.modo = "threshold"
-            else:
-                logger.warning("torch disponível mas SMP não — usando threshold")
-                self.modo = "threshold"
-        else:
-            self.modo = "threshold"
-            logger.info("Modo threshold (torch não disponível ou não configurado)")
+        if modo in ("ml", "ensemble", "auto") and HAS_TORCH and checkpoint and Path(checkpoint).is_file():
+            self._carregar_modelo(checkpoint)
+            if self.model is not None:
+                self.modo = "ml" if modo == "ml" else "ensemble"
 
     def _carregar_modelo(self, checkpoint: str):
         """Carrega modelo salvo de checkpoint"""
         try:
             if HAS_SMP:
-                state = torch.load(checkpoint, map_location=DEVICE)
+                state = torch.load(checkpoint, map_location=DEVICE, weights_only=True)
                 self.model = build_model_smp(pretrained=False)
                 self.model.load_state_dict(
                     state.get("model_state_dict", state)
@@ -609,14 +582,16 @@ class GAIASegmenter:
             logger.info(f"Modelo carregado: {self.model_ver} → {DEVICE}")
         except Exception as e:
             logger.error(f"Erro ao carregar modelo: {e}")
+            self.model = None
+            self.model_ver = "threshold-v1"
             self.modo = "threshold"
 
-    @torch.no_grad()
     def _inferir_ml(self, bandas: np.ndarray) -> np.ndarray:
         """Inferência com modelo neural — retorna (n_classes, H, W)"""
         tensor = patch_para_tensor(bandas)
-        logits = self.model(tensor)
-        probs  = F.softmax(logits, dim=1)
+        with torch.no_grad():
+            logits = self.model(tensor)
+            probs = F.softmax(logits, dim=1)
         return probs[0].cpu().numpy()
 
     def _inferir_threshold(self, patch: Patch) -> np.ndarray:
@@ -673,35 +648,26 @@ class GAIASegmenter:
         Usa ML se disponível, threshold como fallback.
         """
         bandas = redimensionar_patch(patch.bandas)
+        baseline = redimensionar_patch(patch.baseline) if patch.baseline is not None else None
+        patch_espectral = Patch(**{**patch.__dict__, "bandas": bandas, "baseline": baseline})
 
-        if self.modo == "ml" and self.model is not None:
-            probs_ml  = self._inferir_ml(bandas)
-            probs_thr = self._inferir_threshold(
-                Patch(**{**patch.__dict__, "bandas": bandas})
-            )
-            # Ensemble: média ponderada (ML peso 0.7, threshold 0.3)
-            probs  = 0.7 * probs_ml + 0.3 * probs_thr
-            modo_r = "ensemble"
-        elif self.modo == "ensemble" and self.model is not None:
-            probs_ml  = self._inferir_ml(bandas)
-            probs_thr = self._inferir_threshold(
-                Patch(**{**patch.__dict__, "bandas": bandas})
-            )
-            probs  = 0.65 * probs_ml + 0.35 * probs_thr
-            modo_r = "ensemble"
+        if self.modo == "ml":
+            probs = self._inferir_ml(bandas)
+        elif self.modo == "ensemble":
+            probs = 0.7 * self._inferir_ml(bandas) + 0.3 * self._inferir_threshold(patch_espectral)
         else:
-            probs  = self._inferir_threshold(
-                Patch(**{**patch.__dict__, "bandas": bandas})
-            )
-            modo_r = "threshold"
+            probs = self._inferir_threshold(patch_espectral)
 
         predito    = probs.argmax(axis=0).astype(np.uint8)
         confianca  = probs.max(axis=0)
 
         # Aplicar máscara de nuvem
         if patch.mascara_nuvem is not None and patch.mascara_nuvem.any():
-            msk = zoom(patch.mascara_nuvem.astype(float),
-                       PATCH_SIZE / patch.mascara_nuvem.shape[0]) > 0.5
+            msk = zoom(
+                patch.mascara_nuvem,
+                np.array(predito.shape) / np.array(patch.mascara_nuvem.shape),
+                order=0,
+            )
             predito[msk]   = 0
             confianca[msk] = 0.0
 
@@ -712,7 +678,7 @@ class GAIASegmenter:
             predito=predito,
             confianca=confianca,
             probs=probs,
-            modo=modo_r,
+            modo=self.modo,
             modelo_ver=self.model_ver,
         )
 
@@ -787,11 +753,14 @@ def gerar_alertas_ml(
     """
     alertas = []
     H, W    = seg.predito.shape
-    res_m   = 10.0  # Sentinel-2 L2A @ 10m
+    latitude = (patch.lat_min + patch.lat_max) / 2
+    altura_m = (patch.lat_max - patch.lat_min) * 111_000
+    largura_m = (patch.lon_max - patch.lon_min) * 111_000 * math.cos(math.radians(latitude))
+    pixel_ha = altura_m * largura_m / (H * W * 10_000)
 
     def pixel_to_geo(r, c):
-        lat = patch.lat_max - (r / H) * (patch.lat_max - patch.lat_min)
-        lon = patch.lon_min + (c / W) * (patch.lon_max - patch.lon_min)
+        lat = patch.lat_max - ((r + 0.5) / H) * (patch.lat_max - patch.lat_min)
+        lon = patch.lon_min + ((c + 0.5) / W) * (patch.lon_max - patch.lon_min)
         return lat, lon
 
     # Classes de interesse: 2=desmatamento, 3=degradação
@@ -811,7 +780,7 @@ def gerar_alertas_ml(
         for comp_id in range(1, n_comp + 1):
             comp_mask = labeled == comp_id
             n_pix     = comp_mask.sum()
-            area_ha   = n_pix * res_m * res_m / 10000
+            area_ha   = n_pix * pixel_ha
 
             if area_ha < min_area_ha:
                 continue
@@ -831,14 +800,11 @@ def gerar_alertas_ml(
                 b04b   = patch.baseline[BAND_IDX["B04"]].astype(np.float32)
                 ndvi_b = (b08b - b04b) / (b08b + b04b + 1e-10)
                 ndvi_c = patch.ndvi
-                if ndvi_b.shape != ndvi_c.shape:
-                    ndvi_b = zoom(ndvi_b, np.array(ndvi_c.shape)/np.array(ndvi_b.shape))
-                # Redimensionar para tamanho do patch
-                pix_h = min(H, ndvi_c.shape[0]); pix_w = min(W, ndvi_c.shape[1])
-                comp_r = comp_mask[:pix_h, :pix_w]
-                delta_ndvi = float((ndvi_b[:pix_h,:pix_w] - ndvi_c[:pix_h,:pix_w])[comp_r].mean())
+                ndvi_b = zoom(ndvi_b, np.array((H, W)) / np.array(ndvi_b.shape), order=1)
+                ndvi_c = zoom(ndvi_c, np.array((H, W)) / np.array(ndvi_c.shape), order=1)
+                delta_ndvi = round(float((ndvi_b - ndvi_c)[comp_mask].mean()), 4)
             else:
-                delta_ndvi = 0.5
+                delta_ndvi = None
 
             # Refinamento especial para estrada clandestina (classe 3)
             if classe == 3 and HAS_SKIMAGE:
@@ -859,7 +825,9 @@ def gerar_alertas_ml(
                 artigo = f"Art. 231 §2º CF/88 + {artigo}"
 
             alertas.append(AlertaML(
-                id=f"ML-{patch.tile_id}-{classe}-{comp_id:04d}",
+                id="ML-" + hashlib.sha256(
+                    f"{patch.fonte}|{patch.patch_id}|{latitude}|{patch.lon_min}|{classe}|{comp_id}".encode()
+                ).hexdigest()[:24],
                 tipo=tipo,
                 lat=round(lat_c, 5), lon=round(lon_c, 5),
                 lat_min=round(lat_min,5), lat_max=round(lat_max,5),
@@ -871,12 +839,13 @@ def gerar_alertas_ml(
                 tile_id=patch.tile_id,
                 data_imagem=patch.data,
                 data_deteccao=datetime.now().strftime("%Y-%m-%d"),
-                delta_ndvi=round(delta_ndvi, 4),
+                delta_ndvi=delta_ndvi,
                 estado=estado,
                 municipio="",
                 overlap_ti=ti,
                 artigo_legal=artigo,
                 modo_deteccao=seg.modo,
+                fonte=patch.fonte,
             ))
 
     return sorted(alertas, key=lambda a: a.confianca_ml, reverse=True)
@@ -954,13 +923,14 @@ def gerar_patch_sintetico(
         baseline[i] = rng.normal(ref, ref*0.04, (N,N)).astype(np.float32)
     baseline = np.clip(baseline, 0, 10000)
 
-    lat_range = PATCH_SIZE * 10 / 111000
+    lat_range = PATCH_SIZE * 10 / 111_000
+    lon_range = lat_range / max(math.cos(math.radians(lat)), 0.01)
     return Patch(
         tile_id="21LYH_SINTETICO",
         patch_id=f"SINT-{seed:04d}",
         data=datetime.now().strftime("%Y-%m-%d"),
         lat_min=lat - lat_range/2, lat_max=lat + lat_range/2,
-        lon_min=lon - lat_range/2, lon_max=lon + lat_range/2,
+        lon_min=lon - lon_range/2, lon_max=lon + lon_range/2,
         bandas=bandas,
         mascara_nuvem=np.zeros((N,N), bool),
         baseline=baseline if incluir_baseline else None,
@@ -971,6 +941,10 @@ def gerar_patch_sintetico(
 # ══════════════════════════════════════════════════════════════════════
 # DOWNLOAD DE DADOS REAIS (Microsoft Planetary Computer)
 # ══════════════════════════════════════════════════════════════════════
+
+class ImagensSateliteIndisponiveis(RuntimeError):
+    """O catálogo ou as imagens reais não puderam ser utilizados."""
+
 
 def buscar_cenas_sentinel2(
     lat: float, lon: float,
@@ -992,7 +966,7 @@ def buscar_cenas_sentinel2(
                                      data_ini='2024-06-01', data_fim='2024-12-31')
     """
     if not HAS_PYSTAC:
-        raise ImportError("pip install pystac-client planetary-computer")
+        raise ImagensSateliteIndisponiveis("Catálogo STAC indisponível nesta instalação.")
 
     if data_fim  is None: data_fim  = datetime.now().strftime("%Y-%m-%d")
     if data_ini  is None: data_ini  = (datetime.now()-timedelta(days=30)).strftime("%Y-%m-%d")
@@ -1005,13 +979,14 @@ def buscar_cenas_sentinel2(
     logger.info(f"  bbox={bbox} | {data_ini} → {data_fim} | nuvem≤{max_nuvem}%")
 
     try:
-        catalog = pystac_client.Client.open(url)
+        catalog = pystac_client.Client.open(url, timeout=20)
         items   = catalog.search(
             collections=["sentinel-2-l2a"],
             bbox=bbox,
             datetime=f"{data_ini}/{data_fim}",
             query={"eo:cloud_cover": {"lt": max_nuvem}},
             sortby="-datetime",
+            max_items=12,
         ).items()
 
         cenas = []
@@ -1021,6 +996,7 @@ def buscar_cenas_sentinel2(
                 "data":     item.datetime.strftime("%Y-%m-%d"),
                 "nuvem":    item.properties.get("eo:cloud_cover", 100),
                 "tile":     item.properties.get("s2:mgrs_tile", ""),
+                "endpoint": endpoint,
                 "assets":   {k: v.href for k, v in item.assets.items()
                              if k in ["B02","B03","B04","B08","B11","B12","SCL"]},
             })
@@ -1029,8 +1005,8 @@ def buscar_cenas_sentinel2(
         return cenas
 
     except Exception as e:
-        logger.warning(f"STAC {endpoint}: {e}")
-        return []
+        logger.warning("Falha ao consultar catálogo STAC %s (%s).", endpoint, type(e).__name__)
+        raise ImagensSateliteIndisponiveis("Falha ao consultar o catálogo Sentinel-2.") from e
 
 
 def carregar_patch_real(
@@ -1048,57 +1024,54 @@ def carregar_patch_real(
     Funciona no Cloud Shell. Sandbox bloqueia *.blob.core.windows.net.
     """
     if not HAS_RASTERIO:
-        raise ImportError("pip install rasterio")
+        raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
+
+    from rasterio.warp import Resampling, reproject
+
+    if not -85 <= lat <= 85 or not -180 <= lon <= 180 or raio_km <= 0:
+        raise ValueError("Área de análise Sentinel-2 inválida.")
+
+    assets = cena["assets"]
+    if cena.get("endpoint") == "planetary_computer":
+        try:
+            import planetary_computer as pc
+        except ImportError as exc:
+            raise ImagensSateliteIndisponiveis("Assinatura de imagens Sentinel-2 indisponível.") from exc
+        try:
+            assets = {banda: pc.sign(url) for banda, url in assets.items()}
+        except Exception as exc:
+            raise ImagensSateliteIndisponiveis("Falha ao obter acesso às imagens Sentinel-2.") from exc
+
+    delta_lat = raio_km / 111.0
+    delta_lon = delta_lat / math.cos(math.radians(lat))
+    lat_min, lat_max = lat - delta_lat, lat + delta_lat
+    lon_min, lon_max = max(-180.0, lon - delta_lon), min(180.0, lon + delta_lon)
+    transform = from_bounds(lon_min, lat_min, lon_max, lat_max, PATCH_SIZE, PATCH_SIZE)
+
+    def ler_banda(url, resampling):
+        destino = np.full((PATCH_SIZE, PATCH_SIZE), np.nan, dtype=np.float32)
+        with rasterio.open(url) as src:
+            reproject(
+                source=rasterio.band(src, 1),
+                destination=destino,
+                dst_transform=transform,
+                dst_crs="EPSG:4326",
+                dst_nodata=np.nan,
+                resampling=resampling,
+            )
+        return destino
 
     try:
-        import planetary_computer as pc
-        cena_signed = pc.sign_inplace(cena.copy())
-    except ImportError:
-        cena_signed = cena  # sem assinatura (pode falhar em Planetary Computer)
-
-    delta    = raio_km / 111.0
-    lat_min  = lat - delta; lat_max = lat + delta
-    lon_min  = lon - delta; lon_max = lon + delta
-
-    bandas_list = []
-    for b_name in BAND_NAMES:
-        url = cena_signed["assets"].get(b_name)
-        if not url:
-            logger.warning(f"Banda {b_name} não encontrada")
-            return None
-        try:
-            with rasterio.open(url) as src:
-                from rasterio.transform import rowcol
-                r1, c1 = rowcol(src.transform, lon_min, lat_max)
-                r2, c2 = rowcol(src.transform, lon_max, lat_min)
-                r1,r2  = max(0,min(r1,r2)),min(src.height,max(r1,r2))
-                c1,c2  = max(0,min(c1,c2)),min(src.width, max(c1,c2))
-                data   = src.read(1, window=rasterio.windows.Window(
-                    c1, r1, c2-c1, r2-r1
-                )).astype(np.float32)
-                bandas_list.append(data)
-        except Exception as e:
-            logger.warning(f"Leitura banda {b_name}: {e}")
-            return None
-
-    # Garantir mesmo shape
-    target_h = min(b.shape[0] for b in bandas_list)
-    target_w = min(b.shape[1] for b in bandas_list)
-    bandas_list = [zoom(b, (target_h/b.shape[0], target_w/b.shape[1]))
-                   for b in bandas_list]
-    bandas = np.stack(bandas_list, axis=0)
-
-    # SCL — máscara de nuvens
-    mascara = np.zeros((target_h, target_w), bool)
-    scl_url = cena_signed["assets"].get("SCL")
-    if scl_url:
-        try:
-            with rasterio.open(scl_url) as src:
-                scl = src.read(1, window=rasterio.windows.Window(c1,r1,c2-c1,r2-r1))
-                mascara = np.isin(zoom(scl, (target_h/scl.shape[0], target_w/scl.shape[1])),
-                                  [7, 8, 9, 10])
-        except Exception:
-            pass
+        bandas = np.stack([ler_banda(assets[banda], Resampling.bilinear) for banda in BAND_NAMES])
+        mascara = ~np.isfinite(bandas).all(axis=0)
+        if "SCL" in assets:
+            scl = ler_banda(assets["SCL"], Resampling.nearest)
+            mascara |= ~np.isfinite(scl) | np.isin(scl, [0, 1, 3, 7, 8, 9, 10, 11])
+    except (OSError, ValueError, KeyError, rasterio.errors.RasterioError) as exc:
+        logger.warning("Cena Sentinel-2 %s não pôde ser lida (%s).", cena["id"], type(exc).__name__)
+        return None
+    if mascara.all():
+        return None
 
     return Patch(
         tile_id=cena.get("tile","REAL"),
@@ -1106,7 +1079,7 @@ def carregar_patch_real(
         data=cena["data"],
         lat_min=lat_min, lat_max=lat_max,
         lon_min=lon_min, lon_max=lon_max,
-        bandas=bandas,
+        bandas=np.nan_to_num(bandas, nan=0.0),
         mascara_nuvem=mascara,
         fonte=f"sentinel2-real/{cena['id']}",
     )
@@ -1177,7 +1150,7 @@ class GAIATrainer:
         # Construir modelo
         if checkpoint_ini and Path(checkpoint_ini).exists():
             model = build_model_smp(pretrained=False)
-            state = torch.load(checkpoint_ini, map_location=DEVICE)
+            state = torch.load(checkpoint_ini, map_location=DEVICE, weights_only=True)
             model.load_state_dict(state.get("model_state_dict", state))
             logger.info(f"Continuando de: {checkpoint_ini}")
         else:
@@ -1414,7 +1387,6 @@ class MLEngine:
 
         self.segmenter = GAIASegmenter(checkpoint=checkpoint)
         self.db_path   = db_path
-        self._init_db()
 
         logger.info(
             f"MLEngine: modo={self.segmenter.modo} | "
@@ -1422,9 +1394,8 @@ class MLEngine:
             f"dispositivo={DEVICE or 'cpu'}"
         )
 
-    def _init_db(self):
-        conn = sqlite3.connect(self.db_path)
-        conn.executescript("""
+    def _init_db(self, conn):
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS ml_alertas (
                 id              TEXT PRIMARY KEY,
                 tipo            TEXT,
@@ -1441,14 +1412,16 @@ class MLEngine:
                 artigo_legal    TEXT,
                 modo_deteccao   TEXT,
                 hash_alerta     TEXT,
-                sincronizado    INTEGER DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_ml_tipo ON ml_alertas(tipo);
-            CREATE INDEX IF NOT EXISTS idx_ml_ti   ON ml_alertas(overlap_ti);
-            CREATE INDEX IF NOT EXISTS idx_ml_conf ON ml_alertas(confianca_ml);
+                sincronizado    INTEGER DEFAULT 0,
+                fonte           TEXT
+            )
         """)
-        conn.commit()
-        conn.close()
+        colunas = {row[1] for row in conn.execute("PRAGMA table_info(ml_alertas)")}
+        if "fonte" not in colunas:
+            conn.execute("ALTER TABLE ml_alertas ADD COLUMN fonte TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ml_tipo ON ml_alertas(tipo)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ml_ti ON ml_alertas(overlap_ti)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ml_conf ON ml_alertas(confianca_ml)")
 
     def analisar_patch(
         self,
@@ -1456,6 +1429,8 @@ class MLEngine:
         estado: str = "PA",
         sandbox: bool = True,
         checkpoint: Optional[str] = None,
+        *,
+        persistir: bool = True,
     ) -> List[AlertaML]:
         """
         Analisa uma área via ML. Ponto de entrada principal.
@@ -1469,19 +1444,21 @@ class MLEngine:
         if sandbox:
             patch = gerar_patch_sintetico(lat, lon)
         else:
-            cenas = buscar_cenas_sentinel2(lat, lon)
-            if not cenas:
-                logger.warning("Sem cenas disponíveis — usando sintético")
-                patch = gerar_patch_sintetico(lat, lon)
-            else:
-                patch = carregar_patch_real(cenas[0], lat, lon)
-                if patch is None:
-                    patch = gerar_patch_sintetico(lat, lon)
+            if not HAS_RASTERIO:
+                raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
+            patch = None
+            for cena in buscar_cenas_sentinel2(lat, lon)[:3]:
+                patch = carregar_patch_real(cena, lat, lon, raio_km=PATCH_SIZE * 10 / 2000)
+                if patch is not None:
+                    break
+            if patch is None:
+                raise ImagensSateliteIndisponiveis("Nenhuma cena Sentinel-2 utilizável para a área indicada.")
 
-        seg     = self.segmenter.segmentar(patch)
+        seg = self.segmenter.segmentar(patch)
         alertas = gerar_alertas_ml(seg, patch, estado=estado)
 
-        self._salvar_alertas(alertas)
+        if persistir and not sandbox and alertas:
+            self._salvar_alertas(alertas)
         logger.info(
             f"MLEngine: {len(alertas)} alertas | "
             f"modo={seg.modo} | "
@@ -1490,22 +1467,23 @@ class MLEngine:
         return alertas
 
     def _salvar_alertas(self, alertas: List[AlertaML]):
-        conn = sqlite3.connect(self.db_path)
-        for a in alertas:
-            conn.execute("""
-                INSERT OR IGNORE INTO ml_alertas
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._init_db(conn)
+            conn.executemany("""
+                INSERT INTO ml_alertas
                 (id,tipo,lat,lon,area_ha,confianca_ml,nivel,tile_id,
                  data_imagem,data_deteccao,delta_ndvi,estado,
-                 overlap_ti,artigo_legal,modo_deteccao,hash_alerta)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 overlap_ti,artigo_legal,modo_deteccao,hash_alerta,fonte)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (id) DO NOTHING
             """, (
-                a.id, a.tipo, a.lat, a.lon, a.area_ha, a.confianca_ml,
-                a.nivel(), a.tile_id, a.data_imagem, a.data_deteccao,
-                a.delta_ndvi, a.estado, a.overlap_ti, a.artigo_legal,
-                a.modo_deteccao, a.hash_alerta,
+                (a.id, a.tipo, a.lat, a.lon, a.area_ha, a.confianca_ml,
+                 a.nivel(), a.tile_id, a.data_imagem, a.data_deteccao,
+                 a.delta_ndvi, a.estado, a.overlap_ti, a.artigo_legal,
+                 a.modo_deteccao, a.hash_alerta, a.fonte)
+                for a in alertas
             ))
-        conn.commit()
-        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1515,54 +1493,60 @@ class MLEngine:
 def register_endpoints(app) -> None:
     try:
         from fastapi import Query as FQ, HTTPException
-        from fastapi.responses import PlainTextResponse
-
         engine = MLEngine()
+        ckpt = MODEL_DIR / "gaia_unet_best.pt"
+        metadata = {}
+        if HAS_TORCH and engine.segmenter.modo != "threshold" and ckpt.is_file():
+            try:
+                state = torch.load(ckpt, map_location="cpu", weights_only=True)
+                fields = ("versao", "epoca", "f1_desat", "f1_mean", "saved_at")
+                metadata = {
+                    key: state[key] for key in fields
+                    if key in state and isinstance(state[key], (str, int, float))
+                    and (not isinstance(state[key], float) or math.isfinite(state[key]))
+                }
+            except Exception as exc:
+                logger.warning("Metadados de checkpoint indisponíveis (%s).", type(exc).__name__)
 
         @app.get("/api/ml/analisar")
         def ml_analisar(
-            lat:     float = FQ(-8.0),
-            lon:     float = FQ(-53.0),
-            estado:  str   = FQ("PA"),
+            lat:     float = FQ(-8.0, ge=-85, le=85),
+            lon:     float = FQ(-53.0, ge=-180, le=180),
+            estado:  str   = FQ("PA", pattern=r"^[A-Za-z]{2}$"),
             sandbox: bool  = FQ(True),
         ):
-            """Detecção ML via Sentinel-2 — supera thresholds fixos"""
+            """Análise espectral ou por modelo treinado, conforme a configuração."""
             try:
-                alertas = engine.analisar_patch(lat, lon, estado, sandbox)
+                alertas = engine.analisar_patch(lat, lon, estado.upper(), sandbox, persistir=False)
                 return {
+                    "sandbox": sandbox,
+                    "fontes": sorted({a.fonte for a in alertas}),
                     "modo":         engine.segmenter.modo,
                     "modelo":       engine.segmenter.model_ver,
-                    "dispositivo":  str(DEVICE),
+                    "dispositivo":  str(DEVICE or "cpu"),
                     "n_alertas":    len(alertas),
                     "em_ti":        sum(1 for a in alertas if a.overlap_ti),
                     "area_total_ha":round(sum(a.area_ha for a in alertas),2),
                     "alertas": [asdict(a) for a in alertas],
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except ImagensSateliteIndisponiveis as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.get("/api/ml/status")
         def ml_status():
             """Status do motor ML — modelo carregado, dispositivo, métricas"""
-            ckpt = MODEL_DIR / "gaia_unet_best.pt"
-            meta = {}
-            if ckpt.exists():
-                try:
-                    if HAS_TORCH:
-                        state = torch.load(str(ckpt), map_location="cpu")
-                        meta  = {k:v for k,v in state.items() if k != "model_state_dict"}
-                except Exception:
-                    pass
             return {
                 "torch_disponivel": HAS_TORCH,
                 "smp_disponivel":   HAS_SMP,
-                "dispositivo":      str(DEVICE),
+                "dispositivo":      str(DEVICE or "cpu"),
+                "rasterio_disponivel": HAS_RASTERIO,
+                "stac_disponivel": HAS_PYSTAC,
                 "modo_atual":       engine.segmenter.modo,
                 "modelo_ver":       engine.segmenter.model_ver,
-                "checkpoint":       str(ckpt) if ckpt.exists() else "não treinado",
-                "metadados_modelo": meta,
+                "checkpoint":       ckpt.name if ckpt.is_file() else "não treinado",
+                "metadados_modelo": metadata,
                 "instrucoes_treino": (
-                    "python3 ml_engine.py --treinar "
+                    "python3 -m src.ml_engine --treinar "
                     "--dados /caminho/dados --estado PA"
                 ),
             }
@@ -1593,7 +1577,7 @@ if __name__ == "__main__":
     parser.add_argument("--lon",      type=float, default=-53.0)
     parser.add_argument("--dados",    default="/tmp/gaia_ml_dados")
     parser.add_argument("--checkpoint", default=None)
-    parser.add_argument("--sandbox",  action="store_true", default=True)
+    parser.add_argument("--sandbox", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
 
     print("="*66)
@@ -1637,7 +1621,8 @@ if __name__ == "__main__":
             print(f"    Área      : {a.area_ha:.2f} ha ({a.n_pixels:,} pixels)")
             print(f"    Confiança : {a.confianca_ml:.3f} ({a.modo_deteccao})")
             print(f"    Loc       : {a.lat:.5f}°, {a.lon:.5f}°")
-            print(f"    ΔNDVI     : {a.delta_ndvi:.3f}")
+            if a.delta_ndvi is not None:
+                print(f"    ΔNDVI     : {a.delta_ndvi:.3f}")
             print(f"    Hash      : {a.hash_alerta}")
             print(f"    Legal     : {a.artigo_legal[:60]}")
 

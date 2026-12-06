@@ -1,0 +1,9 @@
+-r requirements-satellite.txt
+
+torch>=2.6,<3
+torchvision>=0.19,<1
+segmentation-models-pytorch>=0.4,<1
+pystac-client>=0.8,<1
+planetary-computer>=1,<2
+huggingface-hub>=0.24,<2
+transformers>=4.44,<6

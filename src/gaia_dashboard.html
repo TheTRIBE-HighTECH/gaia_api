@@ -143,7 +143,7 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 <div id="mn">
   <div id="mc">
     <div id="map"></div>
-    <div id="mt"><h2>AMAZONIA · GRILAGEM · QUEIMADAS · HIDRO · PREDICAO HURST</h2><p>DETER/INPE · FIRMS/NASA · CAR/SICAR · ANA/HidroWeb · Hurst/ARFIMA</p></div>
+    <div id="mt"><h2>DEMONSTRAÇÃO · MONITORAMENTO DA AMAZÔNIA</h2><p>Camadas ilustrativas e resultados calculados no navegador</p></div>
     <div id="frpb">
       <div style="color:#FF4500;font-weight:700;font-size:8px;margin-bottom:3px">FIRMS · Fire Radiative Power (MW)</div>
       <div style="display:flex;align-items:center;gap:4px">
@@ -174,9 +174,8 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
   <div style="font-size:9px;font-weight:700;color:#9B5DE5;margin-bottom:10px;letter-spacing:2px">ANALISE INTER-LAYER · IA</div>
 
   <div style="font-size:7.5px;color:#4A3A6A;margin-bottom:10px;line-height:1.7;border-bottom:1px solid #1a0030;padding-bottom:8px">
-    Conecta DETER + CAR + FIRMS + HIDRO + TI + Frentes.<br>
-    Produz hipótese investigativa auditável com base legal.<br>
-    <span style="color:#FF4500">A decisão final e sempre do agente humano.</span>
+    Executa uma demonstração heurística com as camadas ilustrativas do painel.
+    Para consultar a análise com dados persistidos, abra a <a href="/docs">documentação da API</a>.
   </div>
 
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
@@ -198,16 +197,6 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
       style="width:100%;accent-color:#9B5DE5"
       oninput="document.getElementById('ai-raio-val').textContent=this.value+'km'"/>
     <span id="ai-raio-val" style="font-size:7px;color:#9B5DE5">60km</span>
-  </div>
-
-  <div style="margin-bottom:12px;padding:6px;background:#0D0020;border:1px solid #1a0030">
-    <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">MODO</div>
-    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
-      <input type="radio" name="ai-modo" value="sandbox" checked style="accent-color:#9B5DE5"> Heuristico (offline)
-    </label><br>
-    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
-      <input type="radio" name="ai-modo" value="real" style="accent-color:#9B5DE5"> Claude API (requer ANTHROPIC_API_KEY no servidor)
-    </label>
   </div>
 
   <button onclick="rodarAnaliseIA()"
@@ -1710,7 +1699,6 @@ function rodarAnaliseIA(){
   var lat    = parseFloat(document.getElementById('ai-lat').value);
   var lon    = parseFloat(document.getElementById('ai-lon').value);
   var raio   = parseInt(document.getElementById('ai-raio').value);
-  var sandbox= document.querySelector('input[name="ai-modo"]:checked').value==='sandbox';
 
   if(isNaN(lat)||isNaN(lon)){toast('Coordenadas inválidas');return;}
 

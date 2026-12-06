@@ -20,6 +20,7 @@ import sys
 import hashlib
 import logging
 import json
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, asdict, field
@@ -27,7 +28,6 @@ from enum import Enum
 
 import numpy as np
 import requests
-from pathlib import Path
 
 # Path setup para importar módulos EnvMon
 _ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -41,9 +41,7 @@ logger = logging.getLogger("gaia")
 try:
     from config.settings import config, logger as envmon_logger
     logger = envmon_logger
-    HAS_ENVMON = True
 except ImportError:
-    HAS_ENVMON = False
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s — %(message)s"
@@ -55,7 +53,7 @@ try:
     HAS_GEE = True
 except ImportError:
     HAS_GEE = False
-    logger.warning("earthengine-api não instalado — usando fallback FIRMS+WFS")
+    logger.info("earthengine-api indisponível.")
 
 
 # ============================================================================
@@ -111,6 +109,10 @@ class AlertType(str, Enum):
     FIRE                    = "fire"
     DEFORESTATION_WITH_FIRE = "deforestation_with_fire"
     VEGETATION_STRESS       = "vegetation_stress"
+
+
+class FusionUnavailable(RuntimeError):
+    """Nenhuma fonte operacional retornou um resultado."""
 
 
 @dataclass
@@ -201,45 +203,44 @@ class FIRMSDataSource:
         self.session.headers["User-Agent"] = "EnvMon/2.0 (IBAMA monitoring system)"
 
     def get_fire_alerts(self, region: Dict, days: int = 1) -> List[SatelliteImage]:
-        """
-        Coleta alertas de fogo do FIRMS para uma região.
-        Fallback para dados sintéticos se a API não responder.
-        """
+        """Coleta focos observados do FIRMS e diferencia falha de uma consulta vazia."""
+        if not self.MAP_KEY:
+            raise FusionUnavailable("NASA_FIRMS_KEY não configurada.")
         logger.info(f"FIRMS: buscando focos de calor — {region['name']} (últimos {days} dias)")
 
         b = region["bounds"]
         bbox = f"{b['west']},{b['south']},{b['east']},{b['north']}"
 
+        successful = False
         for source in self.SOURCES:
             images = self._fetch_source(source, bbox, days, region)
+            successful = successful or images is not None
             if images:
                 return images
-
-        logger.warning("FIRMS: todas as fontes falharam — usando fallback")
-        return self._fallback_fires(region)
+        if successful:
+            return []
+        raise FusionUnavailable("As fontes FIRMS estão indisponíveis.")
 
     def _fetch_source(self, source: str, bbox: str, days: int,
-                      region: Dict) -> List[SatelliteImage]:
+                      region: Dict) -> Optional[List[SatelliteImage]]:
         """Tenta uma fonte específica do FIRMS"""
         try:
-            # Sem MAP_KEY usa endpoint público (rate-limited mas funcional)
-            if self.MAP_KEY:
-                url = f"{self.BASE_URL}/{self.MAP_KEY}/{source}/{bbox}/{days}"
-            else:
-                # Endpoint alternativo sem chave (menor rate limit)
-                url = f"https://firms.modaps.eosdis.nasa.gov/data/active_fire/{source.lower().replace('_nrt','')}/csv/{source}_{days}d.csv"
-
+            url = f"{self.BASE_URL}/{self.MAP_KEY}/{source}/{bbox}/{days}"
             resp = self.session.get(url, timeout=20)
             if resp.status_code != 200:
-                return []
+                return None
+            lines = resp.text.splitlines()
+            headers = {name.strip().lower() for name in lines[0].split(",")} if lines else set()
+            if not {"latitude", "longitude", "acq_date"}.issubset(headers):
+                return None
 
             images = self._parse_csv(resp.text, source, region)
             logger.info(f"FIRMS/{source}: {len(images)} focos detectados")
             return images
 
-        except Exception as e:
-            logger.debug(f"FIRMS/{source} falhou: {e}")
-            return []
+        except requests.RequestException as exc:
+            logger.warning("FIRMS/%s indisponível (%s)", source, type(exc).__name__)
+            return None
 
     def _parse_csv(self, csv_text: str, source: str,
                    region: Dict) -> List[SatelliteImage]:
@@ -251,17 +252,22 @@ class FIRMSDataSource:
 
         headers = [h.strip().lower() for h in lines[0].split(",")]
 
-        for i, line in enumerate(lines[1:], 1):
+        for line in lines[1:]:
             try:
                 vals = line.split(",")
                 if len(vals) < len(headers):
                     continue
                 row = dict(zip(headers, vals))
 
-                lat = float(row.get("latitude", 0))
-                lon = float(row.get("longitude", 0))
+                lat = float(row["latitude"])
+                lon = float(row["longitude"])
+                bounds = region["bounds"]
+                if not (bounds["south"] <= lat <= bounds["north"] and bounds["west"] <= lon <= bounds["east"]):
+                    continue
                 frp = float(row.get("frp", 0))       # Fire Radiative Power (MW)
                 bright = float(row.get("bright_ti4", row.get("brightness", 320)))
+                if not np.isfinite(frp) or not np.isfinite(bright):
+                    continue
                 conf = row.get("confidence", "nominal").strip().lower()
 
                 # Mapear confidence para float
@@ -273,15 +279,17 @@ class FIRMSDataSource:
                 except ValueError:
                     pass
 
+                capture_date = row["acq_date"]
+                reference = f"{source}|{capture_date}|{row.get('acq_time')}|{lat}|{lon}"
                 images.append(SatelliteImage(
-                    id=f"firms_{source}_{i}_{datetime.now().timestamp():.0f}",
+                    id=f"firms_{hashlib.sha256(reference.encode()).hexdigest()[:20]}",
                     satellite=f"firms_{source.split('_')[0].lower()}",
-                    timestamp=row.get("acq_date", datetime.now().strftime("%Y-%m-%d")),
+                    timestamp=capture_date,
                     region=region["name"],
-                    bounds=region["bounds"],
+                    bounds={"north": lat, "south": lat, "west": lon, "east": lon},
                     resolution_m=375 if "VIIRS" in source else 1000,
                     cloud_cover=0.0,
-                    area_km2=frp * 0.1,   # estimativa: 0.1 km² por MW (ordem de magnitude)
+                    area_km2=0.0,  # FIRMS fornece pontos de calor, não área queimada.
                     thermal_k=bright,
                     fire_radiative_power=frp,
                     fire_detected=True,
@@ -308,7 +316,7 @@ class FIRMSDataSource:
                 satellite="firms_viirs_fallback",
                 timestamp=datetime.now().strftime("%Y-%m-%d"),
                 region=region["name"],
-                bounds=b,
+                bounds={"north": lat, "south": lat, "west": lon, "east": lon},
                 resolution_m=375,
                 cloud_cover=0.0,
                 area_km2=frp * 0.1,
@@ -347,9 +355,9 @@ class GEEProcessor:
     Fallback automático se GEE não disponível.
     """
 
-    def __init__(self):
+    def __init__(self, initialize: bool = True):
         self._ready = False
-        if HAS_GEE:
+        if initialize and HAS_GEE:
             self._init_ee()
 
     def _init_ee(self):
@@ -486,7 +494,8 @@ class GEEProcessor:
     def _fallback_ndvi(self, region: Dict, satellite: str,
                        resolution: int) -> List[SatelliteImage]:
         """Dados sintéticos para quando GEE não está disponível"""
-        rng = np.random.default_rng(hash(region["name"]) % 2**32)
+        seed = int(hashlib.sha256(region["name"].encode()).hexdigest()[:8], 16)
+        rng = np.random.default_rng(seed)
         b = region["bounds"]
         images = []
         for i in range(3):
@@ -531,7 +540,7 @@ class TerraBrasilisSource:
             "service":      "WFS",
             "version":      "1.0.0",
             "request":      "GetFeature",
-            "typeName":     "deter-amz:deter_public",
+            "typeName":     config.api.deter_layer,
             "outputFormat": "application/json",
             "CQL_FILTER":   f"view_date >= '{cutoff}'",
             "maxFeatures":  500,
@@ -554,73 +563,81 @@ class TerraBrasilisSource:
 # ============================================================================
 
 class GAIAFusionEngine:
-    """
-    Motor principal de fusão — combina GEE + FIRMS + TerraBrasilis.
-    Integra com banco EnvMon se disponível.
-    """
+    """Agrega observações DETER e FIRMS por região, com simulação explícita."""
 
     def __init__(self):
-        self.gee        = GEEProcessor()
-        self.firms      = FIRMSDataSource()
-        self.terra      = TerraBrasilisSource()
+        self.firms = FIRMSDataSource()
 
-    def fuse(self, region_key: str = "amazon") -> Dict:
-        """Fusão completa para uma região"""
+    def fuse(self, region_key: str = "amazon", *, sandbox: bool = False) -> Dict:
+        """Reúne observações por região. A simulação precisa ser solicitada."""
+        from ingestion import IngestionUnavailable, ingest
+
         region = REGIONS.get(region_key)
         if not region:
             raise ValueError(f"Região desconhecida: {region_key}")
 
-        logger.info(f"{'='*60}")
-        logger.info(f"GAIA Fusion · Fusão: {region['name'].upper()}")
-        logger.info(f"{'='*60}")
-
-        t0 = datetime.now()
-
-        # ── Coleta paralela ───────────────────────────────────────────
-        amazonia1 = self.gee.get_amazonia1(region)
-        landsat   = self.gee.get_landsat(region)
-        modis     = self.gee.get_modis(region)
-        firms     = self.firms.get_fire_alerts(region)
-        deter     = self.terra.get_deter_alerts()
+        started_at = datetime.now()
+        coverage = {"DETER": "disponivel", "FIRMS": "disponivel"}
+        deter = []
+        if sandbox:
+            coverage = {"DETER": "nao_consultado", "FIRMS": "simulado", "NDVI": "simulado"}
+            gee = GEEProcessor(initialize=False)
+            amazonia1 = gee.get_amazonia1(region)
+            landsat = gee.get_landsat(region)
+            modis = gee.get_modis(region)
+            firms = self.firms._fallback_fires(region)
+        else:
+            amazonia1, landsat, modis = [], [], []
+            try:
+                bounds = region["bounds"]
+                deter = [
+                    alert for alert in ingest(days_back=7, persist=False)
+                    if bounds["south"] <= alert["lat"] <= bounds["north"]
+                    and bounds["west"] <= alert["lon"] <= bounds["east"]
+                ]
+            except IngestionUnavailable:
+                coverage["DETER"] = "indisponivel"
+            try:
+                firms = self.firms.get_fire_alerts(region)
+            except FusionUnavailable:
+                firms = []
+                coverage["FIRMS"] = "indisponivel"
+            if all(status == "indisponivel" for status in coverage.values()):
+                raise FusionUnavailable("INPE/DETER e NASA/FIRMS indisponíveis.")
 
         all_images = amazonia1 + landsat + modis + firms
-
-        # ── Gerar alertas fundidos ────────────────────────────────────
-        alerts = self._generate_alerts(all_images, region)
-
-        # ── Persistir no banco EnvMon ─────────────────────────────────
-        persisted = 0
-        if HAS_ENVMON and alerts:
-            persisted = self._persist(alerts)
-
-        duration = (datetime.now() - t0).total_seconds()
-
-        result = {
-            "timestamp":   datetime.now().isoformat(),
-            "region":      region["name"],
-            "region_key":  region_key,
-            "duration_s":  round(duration, 2),
-            "data_sources": {
-                "amazonia1":    len(amazonia1),
-                "landsat":      len(landsat),
-                "modis":        len(modis),
-                "firms":        len(firms),
-                "deter":        len(deter),
-            },
-            "total_images":    len(all_images),
-            "alerts_total":    len(alerts),
-            "alerts_criticos": sum(1 for a in alerts if a.nivel_risco == "CRÍTICO"),
-            "alerts_em_ti":    sum(1 for a in alerts if a.overlap_ti),
-            "persisted_db":    persisted,
-            "alerts":          [a.to_dict() for a in alerts[:20]],
+        alerts = [item.to_dict() for item in self._generate_alerts(all_images, region)]
+        for alert in alerts:
+            alert["fonte"] = "sandbox/synthetic" if sandbox else "NASA/FIRMS"
+            alert["area_medida"] = False
+        alerts.extend({
+            "id": item["id"], "timestamp": item["alert_date"], "region": region["name"],
+            "alert_type": "deter_alert", "tipo_pressao": item["tipo_pressao"],
+            "lat": item["lat"], "lon": item["lon"],
+            "area_km2": item["area_ha"] / 100, "area_medida": item.get("area_ha") is not None,
+            "confidence": None, "risk_score": item["risk_score"],
+            "satellites_involved": ["DETER"], "overlap_ti": item["overlap_ti"],
+            "overlap_uc": item["overlap_uc"], "nivel_risco": item["nivel_risco"],
+            "hash_integridade": item["hash_integridade"], "fonte": item["fonte"],
+        } for item in deter)
+        source_counts = {
+            "amazonia1": len(amazonia1), "landsat": len(landsat), "modis": len(modis),
+            "firms": len(firms), "deter": len(deter),
         }
-
+        result = {
+            "timestamp": datetime.now().isoformat(), "region": region["name"], "region_key": region_key,
+            "duration_s": round((datetime.now() - started_at).total_seconds(), 2),
+            "sandbox": sandbox, "coverage": coverage, "data_sources": source_counts,
+            "total_images": len(all_images), "alerts_total": len(alerts),
+            "alerts_criticos": sum(alert["nivel_risco"] == "CRÍTICO" for alert in alerts),
+            "alerts_em_ti": sum(bool(alert.get("overlap_ti")) for alert in alerts),
+            "persisted_db": 0, "alerts": alerts[:20],
+        }
         self._print_summary(result)
         return result
 
-    def fuse_all(self) -> List[Dict]:
-        """Roda fusão para todas as regiões"""
-        return [self.fuse(k) for k in REGIONS]
+    def fuse_all(self, *, sandbox: bool = False) -> List[Dict]:
+        return [self.fuse(key, sandbox=sandbox) for key in REGIONS]
 
     def _generate_alerts(self, images: List[SatelliteImage],
                          region: Dict) -> List[FusedAlert]:
@@ -638,9 +655,6 @@ class GAIAFusionEngine:
             lon = (b["east"]  + b["west"])  / 2
 
             alert_type = AlertType.FIRE.value
-            # Se há desmatamento na mesma região → DEFORESTATION_WITH_FIRE
-            if any(d.region == img.region for d in defor_imgs):
-                alert_type = AlertType.DEFORESTATION_WITH_FIRE.value
 
             confidence = min(0.95, 0.60 + (img.fire_radiative_power or 0) / 500)
 
@@ -697,36 +711,6 @@ class GAIAFusionEngine:
 
         return sorted(alerts, key=lambda a: a.confidence, reverse=True)
 
-    def _persist(self, alerts: List[FusedAlert]) -> int:
-        """Persiste alertas no banco EnvMon (tabela fire_alerts)"""
-        try:
-            from database import db
-            # Converter para formato compatível com bulk_insert_alerts
-            records = []
-            for a in alerts:
-                records.append({
-                    "id":           a.id,
-                    "alert_date":   a.timestamp[:10],
-                    "lon":          a.lon,
-                    "lat":          a.lat,
-                    "area_ha":      a.area_km2 * 100,  # km² → ha
-                    "tipo_pressao": a.alert_type,
-                    "estado":       a.region,
-                    "overlap_ti":   a.overlap_ti,
-                    "overlap_uc":   a.overlap_uc,
-                    "risk_score":   a.confidence,
-                    "nivel_risco":  a.nivel_risco,
-                    "biome":        "Amazônia",
-                    "hash_integridade": a.hash_integridade,
-                    "fonte":        f"GAIA Fusion/{','.join(a.satellites_involved)}",
-                })
-            n = db.bulk_insert_alerts(records)
-            logger.info(f"GAIA Fusion: {n} alertas persistidos no banco")
-            return n
-        except Exception as e:
-            logger.warning(f"GAIA Fusion persist: {e}")
-            return 0
-
     @staticmethod
     def _build_message(alert_type: str, img: SatelliteImage) -> str:
         ti_flag = f" ⚠ TI: {img.overlap_ti}" if img.overlap_ti else ""
@@ -762,27 +746,25 @@ def register_endpoints(app) -> None:
     Chamar de api.py: from gaia_fusion import register_endpoints; register_endpoints(app)
     """
     try:
-        from fastapi import Query as FQuery
+        from fastapi import HTTPException
 
         @app.get("/api/gaia/{region}")
-        def gaia_fusion_region(region: str = "amazon"):
-            """Fusão satelital para uma região"""
+        def gaia_fusion_region(region: str = "amazon", sandbox: bool = False):
+            """Reúne alertas DETER e focos FIRMS de uma região."""
+            if region not in REGIONS:
+                raise HTTPException(404, "Região desconhecida.")
             try:
-                engine = GAIAFusionEngine()
-                return engine.fuse(region)
-            except Exception as e:
-                from fastapi import HTTPException
-                raise HTTPException(500, str(e))
+                return GAIAFusionEngine().fuse(region, sandbox=sandbox)
+            except FusionUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.get("/api/gaia")
-        def gaia_fusion_all():
-            """Fusão satelital para todas as regiões"""
+        def gaia_fusion_all(sandbox: bool = False):
+            """Reúne alertas DETER e focos FIRMS por região."""
             try:
-                engine = GAIAFusionEngine()
-                return engine.fuse_all()
-            except Exception as e:
-                from fastapi import HTTPException
-                raise HTTPException(500, str(e))
+                return GAIAFusionEngine().fuse_all(sandbox=sandbox)
+            except FusionUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         logger.info("GAIA Fusion: endpoints registrados em /api/gaia")
 
@@ -795,13 +777,16 @@ def register_endpoints(app) -> None:
 # ============================================================================
 
 if __name__ == "__main__":
+    from argparse import ArgumentParser
+
+    parser = ArgumentParser(description="Consulta regional DETER/FIRMS.")
+    parser.add_argument("regions", nargs="*", default=["amazon"], choices=list(REGIONS))
+    parser.add_argument("--sandbox", action="store_true", help="Gerar somente observações sintéticas.")
+    args = parser.parse_args()
     engine = GAIAFusionEngine()
 
-    import sys
-    regions = sys.argv[1:] if len(sys.argv) > 1 else ["amazon"]
-
-    for region_key in regions:
-        result = engine.fuse(region_key)
+    for region_key in args.regions:
+        result = engine.fuse(region_key, sandbox=args.sandbox)
 
         # Salvar resultado
         out_path = Path(f"gaia_{region_key}_{datetime.now().strftime('%Y%m%d_%H%M')}.json")

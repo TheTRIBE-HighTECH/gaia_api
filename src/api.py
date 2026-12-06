@@ -1,23 +1,27 @@
-"""src/api.py — REST API + Dashboard visual · Cloud Run ready"""
-import os, sys
-from datetime import datetime
+"""API REST e interfaces web do GAIA."""
+import hmac
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path: sys.path.insert(0, _p)
 
 try:
-    from fastapi import FastAPI, HTTPException, BackgroundTasks, Query
+    from fastapi import FastAPI, HTTPException, Query, Request
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import HTMLResponse, PlainTextResponse
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
     import uvicorn
     HAS_FASTAPI = True
 except ImportError:
     HAS_FASTAPI = False
 
-from config.settings import config, logger, ENV
+from config.settings import ENV, IS_GCP, logger
 from database import db
-from ingestion import ingest
+from ingestion import IngestionUnavailable, ingest
 from analysis import analyze, build_wwf_report
 
 # ─────────────────────────────────────────────────────────────────────
@@ -123,7 +127,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     <div class="logo">
       <span class="logo-eyebrow">Sistema de Monitoramento Ambiental · Projeto GAIA · TheTRIBE</span>
       <div class="logo-title">EnvMon</div>
-      <span class="logo-sub">v2.0 · Amazônia Legal · southamerica-east1</span>
+      <span class="logo-sub">Monitoramento da Amazônia Legal</span>
     </div>
     <div class="status-pill">
       <div class="dot"></div>
@@ -133,60 +137,29 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
 </header>
 
 <div class="hero">
-  <div class="hero-label">// missão</div>
   <p class="hero-text">
-    Detecção de <em>desmatamento ilegal</em> e grilagem na Amazônia Legal.<br>
-    Engine fractal <em>Hurst/ARFIMA</em> · Fusão satelital <em>GAIA Fusion</em>.<br>
-    Dados INPE/DETER · NASA FIRMS · Amazonia-1 · Landsat · MODIS.<br>
-    Entregável: WWF-Brasil · IBAMA · FUNAI.
+    Alertas de monitoramento ambiental, triagem e registros de fiscalização de campo.<br>
+    Consulte os <a href="/docs">endpoints da API</a> ou abra o <a href="/field">aplicativo de campo</a>.
   </p>
-</div>
-
-<div class="stats">
-  <div class="stat">
-    <div class="stat-label">// cobertura</div>
-    <div class="stat-value">9M+</div>
-    <div class="stat-desc">km² monitorados</div>
-  </div>
-  <div class="stat">
-    <div class="stat-label">// resolução</div>
-    <div class="stat-value amber">375m</div>
-    <div class="stat-desc">VIIRS/FIRMS (focos de calor)</div>
-  </div>
-  <div class="stat">
-    <div class="stat-label">// latência</div>
-    <div class="stat-value amber">~3h</div>
-    <div class="stat-desc">FIRMS near real-time</div>
-  </div>
-  <div class="stat">
-    <div class="stat-label">// fontes</div>
-    <div class="stat-value blue">5</div>
-    <div class="stat-desc">satélites + APIs fusionados</div>
-  </div>
 </div>
 
 <div class="section">
   <div class="section-header">
     <span class="section-title">GAIA Fusion · Fusão Satelital</span>
     <div class="section-line"></div>
-    <span class="section-badge">novo</span>
   </div>
 
   <div class="gaia-fusion-banner">
     <div>
       <div class="gaia-fusion-title">GAIA Fusion</div>
       <div class="gaia-fusion-sub">
-        Satellite Data Fusion Engine · Amazonia-1 + Landsat + MODIS + NASA FIRMS<br>
-        Detecção de focos de calor, NDVI baixo, estresse de vegetação.<br>
-        Cruzamento automático com Terras Indígenas e Unidades de Conservação.
+        Alertas DETER e pontos de calor FIRMS organizados por região.<br>
+        A resposta informa quais fontes puderam ser consultadas.
       </div>
     </div>
     <div class="gaia-fusion-badges">
-      <span class="sat-badge">🛰 Amazonia-1</span>
-      <span class="sat-badge">🛰 Landsat 8</span>
-      <span class="sat-badge">🛰 MODIS</span>
+      <span class="sat-badge">DETER/INPE</span>
       <span class="sat-badge">🔥 NASA FIRMS</span>
-      <span class="sat-badge">🌿 GEE</span>
     </div>
   </div>
 
@@ -197,7 +170,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
         <span class="ep-path">/api/gaia/amazon</span>
         <span class="ep-arrow">→</span>
       </div>
-      <span class="ep-desc">Fusão satelital — Amazônia · FIRMS + GEE + DETER</span>
+      <span class="ep-desc">Observações por fonte — Amazônia</span>
     </a>
     <a class="endpoint" href="/api/gaia/cerrado">
       <div class="ep-top">
@@ -246,7 +219,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     </a>
     <a class="endpoint" href="/api/report/wwf">
       <div class="ep-top"><span class="ep-method">GET</span><span class="ep-path">/api/report/wwf</span><span class="ep-arrow">→</span></div>
-      <span class="ep-desc">Relatório completo WWF/IBAMA/FUNAI</span>
+      <span class="ep-desc">Relatório de triagem com fontes dos alertas</span>
     </a>
     <a class="endpoint" href="/api/report/json">
       <div class="ep-top"><span class="ep-method">GET</span><span class="ep-path">/api/report/json</span><span class="ep-arrow">→</span></div>
@@ -254,7 +227,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     </a>
     <a class="endpoint" href="/api/fractal">
       <div class="ep-top"><span class="ep-method">GET</span><span class="ep-path">/api/fractal</span><span class="ep-arrow">→</span></div>
-      <span class="ep-desc">Análise Hurst/ARFIMA — engine preditivo fractal</span>
+      <span class="ep-desc">Demonstração Hurst/ARFIMA com série sintética</span>
     </a>
     <a class="endpoint" href="/docs">
       <div class="ep-top"><span class="ep-method">GET</span><span class="ep-path">/docs</span><span class="ep-arrow">→</span></div>
@@ -266,7 +239,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     </a>
     <a class="endpoint" href="/api/grilagem/report">
       <div class="ep-top"><span class="ep-method" style="background:#1a0a00;color:#ff6b35;border-color:#5a2000;">DET</span><span class="ep-path">/api/grilagem/report</span><span class="ep-arrow">→</span></div>
-      <span class="ep-desc">Relatório técnico-jurídico de grilagem para MPF/IBAMA</span>
+      <span class="ep-desc">Relatório de triagem de possíveis padrões de grilagem</span>
     </a>
     <a class="endpoint" href="/api/forense/hotspots">
       <div class="ep-top"><span class="ep-method" style="background:#1a0505;color:#ff4444;border-color:#5a0000;">FOR</span><span class="ep-path">/api/forense/hotspots</span><span class="ep-arrow">→</span></div>
@@ -274,7 +247,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     </a>
     <a class="endpoint" href="/api/forense/timeline?lat=-6.0&lon=-53.0&raio=5">
       <div class="ep-top"><span class="ep-method" style="background:#1a0505;color:#ff4444;border-color:#5a0000;">FOR</span><span class="ep-path">/api/forense/timeline</span><span class="ep-arrow">→</span></div>
-      <span class="ep-desc">Linha do tempo forense por coordenada — para MPF/IBAMA</span>
+      <span class="ep-desc">Linha do tempo de alertas e sinais por coordenada</span>
     </a>
     <a class="endpoint" href="/api/forecast/expansion?horizonte=90&sandbox=false">
       <div class="ep-top"><span class="ep-method" style="background:#1a001a;color:#ce93d8;border-color:#4a0072;">PRD</span><span class="ep-path">/api/forecast/expansion</span><span class="ep-arrow">→</span></div>
@@ -305,27 +278,12 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
     <div class="source">
       <div class="source-tag blue">// NASA</div>
       <div class="source-name">FIRMS · VIIRS · MODIS</div>
-      <div class="source-desc">Focos de calor em tempo real. VIIRS 375m, latência ~3h. Fire Radiative Power para estimativa de área.</div>
+      <div class="source-desc">Pontos de detecção de calor com coordenadas, data e potência radiativa.</div>
     </div>
     <div class="source">
-      <div class="source-tag blue">// INPE</div>
-      <div class="source-name">Amazonia-1</div>
-      <div class="source-desc">Satélite brasileiro. Imageamento óptico 60m. NDVI para detecção de desmatamento. Via Google Earth Engine.</div>
-    </div>
-    <div class="source">
-      <div class="source-tag blue">// NASA/USGS</div>
-      <div class="source-name">Landsat 8</div>
-      <div class="source-desc">30m resolução. Thermal band ST_B10 para detecção de fogo. Revisita 16 dias. Via GEE.</div>
-    </div>
-    <div class="source">
-      <div class="source-tag">// FUNAI</div>
-      <div class="source-name">Terras Indígenas</div>
-      <div class="source-desc">Geometrias oficiais. Cruzamento automático com todos os alertas DETER e FIRMS.</div>
-    </div>
-    <div class="source">
-      <div class="source-tag">// MMA / ICMBio</div>
-      <div class="source-name">Unidades de Conservação</div>
-      <div class="source-desc">APAs, FLONAs, RESEXs. Violações detectadas e sinalizadas no relatório WWF.</div>
+      <div class="source-tag">// TRIAGEM</div>
+      <div class="source-name">Áreas protegidas</div>
+      <div class="source-desc">Sobreposição preliminar com retângulos de referência.</div>
     </div>
   </div>
 </div>
@@ -338,27 +296,20 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
   <div class="stack">
     <span class="tag">Python 3.12</span>
     <span class="tag">FastAPI</span>
-    <span class="tag">PostgreSQL 15</span>
+    <span class="tag">PostgreSQL · SQLite</span>
     <span class="tag">Cloud Run</span>
     <span class="tag">Cloud SQL</span>
-    <span class="tag">Terraform</span>
     <span class="tag">Docker</span>
     <span class="tag blue-tag">ARFIMA</span>
     <span class="tag blue-tag">Hurst R/S + DFA</span>
-    <span class="tag blue-tag">GAIA Fusion Fusion</span>
     <span class="tag blue-tag">NASA FIRMS</span>
-    <span class="tag blue-tag">Google Earth Engine</span>
-    <span class="tag blue-tag">Amazonia-1</span>
-    <span class="tag">GeoPandas</span>
+    <span class="tag">Shapely</span>
     <span class="tag">SHA-256</span>
-    <span class="tag">Pub/Sub</span>
-    <span class="tag">GitHub Actions</span>
-    <span class="tag">southamerica-east1</span>
   </div>
 </div>
 
 <footer>
-  <span id="footer-text">EnvMon v2 · Projeto GAIA · TheTRIBE</span>
+  <span id="footer-text">EnvMon · Projeto GAIA · TheTRIBE</span>
   <div class="footer-links">
     <a href="/health">health</a>
     <a href="/docs">docs</a>
@@ -389,14 +340,60 @@ fetch("/health")
 # ─────────────────────────────────────────────────────────────────────
 
 if HAS_FASTAPI:
+    from sqlalchemy.exc import SQLAlchemyError
+    from field_routes import router as field_router
+
     app = FastAPI(
         title="EnvMon — Environmental Monitoring API",
         description="Sistema de monitoramento de desmatamento e grilagem na Amazônia",
         version="3.0.0",
         docs_url="/docs",
     )
-    app.add_middleware(CORSMiddleware, allow_origins=["*"],
-                       allow_methods=["GET","POST"], allow_headers=["*"])
+    app.state.db = db
+    app.state.api_key = os.getenv("GAIA_API_KEY", "").strip()
+    app.state.require_api_key = IS_GCP or ENV.lower() in {"production", "staging"}
+
+    protected_reads = (
+        "/api/field", "/api/custody", "/api/feedback", "/api/ai/reports",
+        "/api/ml/analisar", "/api/satellite/analisar", "/api/satellite/report",
+        "/api/gaia", "/api/beneficiarios", "/api/politico",
+    )
+
+    def requires_api_key(path: str, method: str) -> bool:
+        if not path.startswith("/api/") or method == "OPTIONS":
+            return False
+        return method not in {"GET", "HEAD"} or any(
+            path == route or path.startswith(route + "/") for route in protected_reads
+        )
+
+    @app.middleware("http")
+    async def protect_api(request: Request, call_next):
+        path = request.url.path
+        root_path = request.scope.get("root_path", "").rstrip("/")
+        if root_path and path.startswith(root_path + "/"):
+            path = path[len(root_path):]
+        if requires_api_key(path.rstrip("/"), request.method):
+            key = request.app.state.api_key
+            if not key and request.app.state.require_api_key:
+                return JSONResponse({"detail": "Autenticação da API indisponível."}, status_code=503)
+            presented = request.headers.get("X-GAIA-API-Key", "")
+            if key and not hmac.compare_digest(presented.encode("utf-8"), key.encode("utf-8")):
+                return JSONResponse({"detail": "Chave de API ausente ou inválida."}, status_code=401)
+        return await call_next(request)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin.strip() for origin in os.getenv("GAIA_CORS_ORIGINS", "").split(",")
+                       if origin.strip() and origin.strip() != "*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-GAIA-API-Key"],
+    )
+    app.include_router(field_router)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_unavailable(request: Request, exc: SQLAlchemyError):
+        logger.error("Operação de banco falhou em %s (%s)", request.url.path, type(exc).__name__)
+        return JSONResponse({"detail": "Banco de dados indisponível."}, status_code=503)
 
     # Registrar endpoints GAIA Fusion e Grilagem
     try:
@@ -481,7 +478,18 @@ if HAS_FASTAPI:
     @app.get("/health")
     def health():
         return {"status":"ok","env":ENV,
-                "timestamp":datetime.utcnow().isoformat(),"version":"3.0.0"}
+                "timestamp":datetime.now(timezone.utc).isoformat(),"version":"3.0.0"}
+
+    @app.get("/ready")
+    def ready(request: Request):
+        if request.app.state.require_api_key and not request.app.state.api_key:
+            raise HTTPException(503, "Configure a autenticação da API.")
+        try:
+            request.app.state.db.ping()
+        except Exception as exc:
+            logger.error("Banco de dados indisponível na prontidão (%s)", type(exc).__name__)
+            raise HTTPException(503, "Banco de dados indisponível.") from exc
+        return {"status": "ready"}
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     def dashboard():
@@ -494,155 +502,95 @@ if HAS_FASTAPI:
 
 
     @app.get("/api/summary")
-    def summary(days: int = Query(30, ge=1, le=365)):
-        try: return {"days":days,"summary":db.get_alerts_summary(days=days)}
-        except Exception as e: raise HTTPException(500, str(e))
+    def summary(request: Request, days: int = Query(30, ge=1, le=365), sandbox: bool = False):
+        summary_data = request.app.state.db.get_alerts_summary(days=days, sandbox=sandbox)
+        return {"days": days, "sandbox": sandbox, "summary": summary_data}
 
     @app.get("/api/alerts/critical")
-    def critical_alerts(n: int = Query(20, ge=1, le=200),
-                        nivel: str = Query("CRÍTICO")):
-        try:
-            alerts = db.get_top_alerts(n=n, nivel=nivel)
-            return {"total":len(alerts),"alerts":alerts}
-        except Exception as e: raise HTTPException(500, str(e))
+    def critical_alerts(
+        request: Request, n: int = Query(20, ge=1, le=200),
+        nivel: str = Query("CRÍTICO", max_length=30), sandbox: bool = False,
+    ):
+        alerts = request.app.state.db.get_top_alerts(n=n, nivel=nivel, sandbox=sandbox)
+        return {"total": len(alerts), "sandbox": sandbox, "alerts": alerts}
 
     @app.post("/api/ingest")
-    async def trigger_ingest(background_tasks: BackgroundTasks,
-                             days_back: int = Query(7, ge=1, le=90),
-                             sandbox: bool = Query(False)):
-        job_id = datetime.utcnow().strftime("%Y%m%d%H%M%S")
-        def _run():
+    def trigger_ingest(days_back: int = Query(7, ge=1, le=90), sandbox: bool = False):
+        job_id = uuid4().hex
+        try:
             alerts = ingest(days_back=days_back, sandbox=sandbox, persist=True)
-            logger.info(f"Job {job_id}: {len(alerts)} alertas")
-        background_tasks.add_task(_run)
-        return {"job_id":job_id,"status":"running","sandbox":sandbox,"days_back":days_back}
+        except IngestionUnavailable as exc:
+            logger.warning("Ingestão %s indisponível: %s", job_id, exc)
+            raise HTTPException(503, "A fonte DETER está indisponível. Tente novamente.") from exc
+        logger.info("Ingestão %s concluída com %d alertas (sandbox=%s)", job_id, len(alerts), sandbox)
+        return {
+            "job_id": job_id, "status": "completed", "sandbox": sandbox,
+            "days_back": days_back, "total": len(alerts),
+        }
+
+    def report_data(request: Request, sandbox: bool, days: int | None):
+        if sandbox:
+            alerts = ingest(sandbox=True, days_back=days or 30, persist=False)
+        else:
+            alerts = request.app.state.db.get_alerts_for_report(days=days, sandbox=False)
+        return {**analyze(alerts), "sandbox": sandbox}
 
     @app.get("/api/report/wwf", response_class=PlainTextResponse)
-    def wwf_report():
-        try:
-            alerts = ingest(sandbox=True, persist=False)
-            return build_wwf_report(analyze(alerts))
-        except Exception as e: raise HTTPException(500, str(e))
+    def wwf_report(request: Request, sandbox: bool = False, days: int | None = Query(None, ge=1, le=365)):
+        return build_wwf_report(report_data(request, sandbox, days))
 
     @app.get("/api/report/json")
-    def wwf_report_json():
-        try:
-            alerts = ingest(sandbox=True, persist=False)
-            return analyze(alerts)
-        except Exception as e: raise HTTPException(500, str(e))
+    def wwf_report_json(request: Request, sandbox: bool = False, days: int | None = Query(None, ge=1, le=365)):
+        return report_data(request, sandbox, days)
 
     @app.get("/api/fractal")
     def fractal_analysis(n: int = Query(120, ge=60, le=300),
                          H_target: float = Query(0.72, ge=0.1, le=0.99)):
-        try:
-            from fractal_engine import generate_prodes_series, run_analysis as fa
-            series = generate_prodes_series(n=n, H_target=H_target)
-            result = fa(series, name=f"PRODES-like H={H_target}", persist=False)
-            for k in ("y_true","y_pred","y_baseline"): result.pop(k, None)
-            return result
-        except Exception as e: raise HTTPException(500, str(e))
+        from fractal_engine import generate_prodes_series, run_analysis
+
+        series = generate_prodes_series(n=n, H_target=H_target)
+        return {**run_analysis(series, name=f"PRODES-like H={H_target}", persist=False),
+                "sandbox": True, "fonte": "sandbox/synthetic"}
+
+    @app.get("/field", response_class=HTMLResponse, include_in_schema=False)
+    def field_app():
+        page = Path(_ROOT) / "gaia_field_app.html"
+        if not page.is_file():
+            raise HTTPException(404, "Aplicativo de campo indisponível.")
+        return FileResponse(page, media_type="text/html")
+
+    @app.get("/field-sw.js", include_in_schema=False)
+    def field_service_worker():
+        script = Path(__file__).with_name("field-sw.js")
+        if not script.is_file():
+            raise HTTPException(404, "Service worker indisponível.")
+        return FileResponse(script, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    default_openapi = app.openapi
+
+    def openapi_with_api_key():
+        schema = default_openapi()
+        schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
+        schemes["GaiaApiKey"] = {"type": "apiKey", "in": "header", "name": "X-GAIA-API-Key"}
+        for path, operations in schema["paths"].items():
+            for method, operation in operations.items():
+                if method.upper() in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} and requires_api_key(
+                    path, method.upper(),
+                ):
+                    operation["security"] = [{"GaiaApiKey": []}]
+                    operation.setdefault("responses", {}).setdefault("401", {
+                        "description": "Chave de API ausente ou inválida",
+                    })
+        return schema
+
+    app.openapi = openapi_with_api_key
 
     def start():
         port = int(os.getenv("PORT", 8080))
-        uvicorn.run("api:app", host="0.0.0.0", port=port, workers=1, log_level="info")
+        uvicorn.run(app, host="0.0.0.0" if IS_GCP else "127.0.0.1", port=port, log_level="info")
 
 else:
     def start(): print("FastAPI não instalado.")
 
 if __name__ == "__main__":
     start()
-
-
-# ══════════════════════════════════════════════════════════════════
-# FIELD APP ENDPOINTS
-# ══════════════════════════════════════════════════════════════════
-try:
-    from fastapi import Body
-    import hashlib as _hl
-    import json as _json
-
-    @app.post("/api/field/auto")
-    def field_auto(payload: dict = Body(...)):
-        """Recebe auto de infração sincronizado do app de campo"""
-        try:
-            # Verificar integridade SHA-256
-            hash_recebido = payload.pop("hash", "")
-            hash_calculado = _hl.sha256(
-                _json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()
-            ).hexdigest()
-
-            # Salvar no banco
-            conn = db.get_connection()
-            conn.execute("""
-                INSERT OR IGNORE INTO field_autos
-                (id, alerta_id, matricula, datetime, coords, tipo, artigo,
-                 area_ha, checklist, obs, n_fotos, hash_auto, hash_valido,
-                 recebido_em)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
-            """, (
-                payload.get("id"), payload.get("alerta_id"),
-                payload.get("matricula"), payload.get("datetime"),
-                payload.get("coords"), payload.get("tipo"),
-                payload.get("artigo"), payload.get("area_ha", 0),
-                _json.dumps(payload.get("checklist", [])),
-                payload.get("obs"), len(payload.get("fotos", [])),
-                hash_recebido, hash_recebido == hash_calculado,
-            ))
-            conn.commit()
-
-            # Ancorar na blockchain automaticamente
-            try:
-                from blockchain_custody import ancorar_relatorio_gaia
-                ancorar_relatorio_gaia(
-                    payload.get("id"), _json.dumps(payload, ensure_ascii=False)
-                )
-            except Exception:
-                pass
-
-            return {
-                "status": "ok",
-                "id": payload.get("id"),
-                "hash_valido": hash_recebido == hash_calculado,
-            }
-        except Exception as e:
-            raise HTTPException(500, str(e))
-
-    @app.post("/api/field/photo")
-    def field_photo(payload: dict = Body(...)):
-        """Recebe metadados de foto georeferenciada do app de campo"""
-        try:
-            conn = db.get_connection()
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS field_photos
-                (id TEXT PRIMARY KEY, lat TEXT, lon TEXT,
-                 timestamp TEXT, alert_id TEXT, hash TEXT,
-                 origem TEXT, recebido_em TEXT)
-            """)
-            conn.execute("""
-                INSERT OR IGNORE INTO field_photos
-                (id,lat,lon,timestamp,alert_id,hash,origem,recebido_em)
-                VALUES (?,?,?,?,?,?,?,datetime('now'))
-            """, (
-                payload.get("id"), payload.get("lat"), payload.get("lon"),
-                payload.get("timestamp"), payload.get("alert_id"),
-                payload.get("hash"), payload.get("origem"),
-            ))
-            conn.commit()
-            return {"status": "ok", "id": payload.get("id")}
-        except Exception as e:
-            raise HTTPException(500, str(e))
-
-    @app.get("/field")
-    def field_app():
-        """Serve o app de campo PWA"""
-        import os
-        html_path = os.path.join(os.path.dirname(__file__), "..", "gaia_field_app.html")
-        if os.path.exists(html_path):
-            from fastapi.responses import HTMLResponse
-            with open(html_path) as f:
-                return HTMLResponse(f.read())
-        return {"error": "Field app não encontrado — copiar gaia_field_app.html para raiz"}
-
-    logger.info("Field app endpoints: /field, /api/field/auto, /api/field/photo")
-except Exception as e:
-    logger.warning(f"Field endpoints: {e}")

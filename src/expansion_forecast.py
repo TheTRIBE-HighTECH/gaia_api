@@ -41,7 +41,7 @@ import sys
 import hashlib
 import json
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 from enum import Enum
@@ -114,6 +114,8 @@ class VetorExpansao:
     lon_pred_90d:     float        = 0.0
     intervalo_km:     float        = 0.0   # IC 90%
     hash_vetor:       str          = ""
+    lat_pred_horizonte: Optional[float] = None
+    lon_pred_horizonte: Optional[float] = None
 
     def __post_init__(self):
         rec = f"{self.frente_nome}|{self.lat_atual:.3f}|{self.lon_atual:.3f}|{self.direcao_graus:.1f}"
@@ -166,6 +168,8 @@ class ForecastResult:
     n_alertas_input: int
     periodo_analise: str
     hash_forecast:   str = ""
+    fontes:          List[str] = field(default_factory=list)
+    sandbox:         Optional[bool] = None
 
     def __post_init__(self):
         dados = "|".join(v.hash_vetor for v in self.vetores)
@@ -192,6 +196,8 @@ class ForecastResult:
             "",
             f"  Hash da predição : {self.hash_forecast}",
             f"  Alertas analisados: {self.n_alertas_input:,}",
+            f"  Modo de análise    : {'simulação' if self.sandbox else 'dados reais' if self.sandbox is False else 'não informado'}",
+            f"  Fontes            : {', '.join(self.fontes) or 'sem alertas'}",
             f"  Período de análise: {self.periodo_analise}",
             f"  Células monitoradas: {len(self.celulas_risco):,}",
             "",
@@ -217,6 +223,12 @@ class ForecastResult:
                 f"    90 dias        : ({v.lat_pred_90d:.2f}°, {v.lon_pred_90d:.2f}°)",
                 f"    Hash           : {v.hash_vetor}",
             ]
+            if (v.horizonte_dias not in (30, 60, 90)
+                    and v.lat_pred_horizonte is not None and v.lon_pred_horizonte is not None):
+                lines.append(
+                    f"    {v.horizonte_dias} dias : "
+                    f"({v.lat_pred_horizonte:.2f}°, {v.lon_pred_horizonte:.2f}°)"
+                )
 
         lines += [
             "",
@@ -279,7 +291,7 @@ class ForecastResult:
 
 def generate_expansion_data(n_months: int = 24, seed: int = 42) -> List[Dict]:
     """
-    Gera série histórica de alertas com padrão REAL de expansão.
+    Gera uma série histórica sintética de alertas de expansão.
     Replica os vetores documentados do arco do desmatamento amazônico.
 
     Quando dados reais chegarem:
@@ -398,9 +410,10 @@ class VectorExpansionModel:
             return None
 
         # Regressão linear lat ~ t e lon ~ t
-        ts   = np.arange(len(centroides), dtype=float)
-        lats = np.array([c[0] for c in centroides])
-        lons = np.array([c[1] for c in centroides])
+        ts = np.array([c[0] for c in centroides], dtype=float)
+        ts -= ts[0]
+        lats = np.array([c[1] for c in centroides])
+        lons = np.array([c[2] for c in centroides])
 
         slope_lat, intercept_lat, r_lat, *_ = stats.linregress(ts, lats)
         slope_lon, intercept_lon, r_lon, *_ = stats.linregress(ts, lons)
@@ -420,13 +433,12 @@ class VectorExpansionModel:
         # Projetar posições futuras
         def proj(dias):
             meses = dias / 30
-            dlat  = slope_lat * meses / 111
-            dlon  = slope_lon * meses / (111 * math.cos(math.radians(lat_atual)))
-            return lat_atual + dlat, lon_atual + dlon
+            return lat_atual + slope_lat * meses, lon_atual + slope_lon * meses
 
         lat30, lon30 = proj(30)
         lat60, lon60 = proj(60)
         lat90, lon90 = proj(90)
+        lat_horizonte, lon_horizonte = proj(horizonte_dias)
 
         # Confiança: R² médio das regressões
         confianca = float(np.clip((r_lat**2 + r_lon**2) / 2, 0, 1))
@@ -434,7 +446,7 @@ class VectorExpansionModel:
         # Intervalo de confiança 90% baseado no resíduo
         resid_lat = float(np.std(lats - (slope_lat * ts + intercept_lat)))
         resid_lon = float(np.std(lons - (slope_lon * ts + intercept_lon)))
-        ic_km     = math.sqrt((resid_lat*111)**2 + (resid_lon*111)**2) * 1.645
+        ic_km = math.hypot(resid_lat * 111, resid_lon * 111 * math.cos(math.radians(lat_atual))) * 1.645
 
         return VetorExpansao(
             frente_nome=frente["nome"],
@@ -449,6 +461,8 @@ class VectorExpansionModel:
             lat_pred_60d=round(lat60, 4), lon_pred_60d=round(lon60, 4),
             lat_pred_90d=round(lat90, 4), lon_pred_90d=round(lon90, 4),
             intervalo_km=round(ic_km, 1),
+            lat_pred_horizonte=round(lat_horizonte, 4),
+            lon_pred_horizonte=round(lon_horizonte, 4),
         )
 
     def _filtrar_frente(self, alertas: List[Dict], frente: Dict,
@@ -471,11 +485,15 @@ class VectorExpansionModel:
 
     def _centroides_mensais(
         self, alertas_ord: List[Dict]
-    ) -> List[Tuple[float, float]]:
+    ) -> List[Tuple[int, float, float]]:
         """Centroide por mês usando pesos de área"""
-        meses: Dict[str, List[Dict]] = {}
+        meses: Dict[int, List[Dict]] = {}
         for a in alertas_ord:
-            chave = a["alert_date"][:7]  # YYYY-MM
+            try:
+                data = date.fromisoformat(a["alert_date"][:10])
+            except (ValueError, TypeError):
+                continue
+            chave = data.year * 12 + data.month
             meses.setdefault(chave, []).append(a)
 
         centroides = []
@@ -485,7 +503,7 @@ class VectorExpansionModel:
             soma_pesos = sum(pesos)
             lat_w = sum(float(a["lat"]) * w for a, w in zip(grupo, pesos)) / soma_pesos
             lon_w = sum(float(a["lon"]) * w for a, w in zip(grupo, pesos)) / soma_pesos
-            centroides.append((lat_w, lon_w))
+            centroides.append((chave, lat_w, lon_w))
 
         return centroides
 
@@ -639,12 +657,17 @@ class GravityModel:
         step = CELL_SIZE
 
         for v in vetores:
-            for lat_c, lon_c in [
-                (v.lat_atual,   v.lon_atual),
-                (v.lat_pred_30d, v.lon_pred_30d),
-                (v.lat_pred_60d, v.lon_pred_60d),
-                (v.lat_pred_90d, v.lon_pred_90d),
-            ]:
+            pontos = [(v.lat_atual, v.lon_atual)]
+            pontos.extend(
+                ponto for dias, ponto in (
+                    (30, (v.lat_pred_30d, v.lon_pred_30d)),
+                    (60, (v.lat_pred_60d, v.lon_pred_60d)),
+                    (90, (v.lat_pred_90d, v.lon_pred_90d)),
+                ) if dias <= v.horizonte_dias
+            )
+            if v.lat_pred_horizonte is not None and v.lon_pred_horizonte is not None:
+                pontos.append((v.lat_pred_horizonte, v.lon_pred_horizonte))
+            for lat_c, lon_c in set(pontos):
                 for dlat in np.arange(-raio_graus, raio_graus + step, step):
                     for dlon in np.arange(-raio_graus, raio_graus + step, step):
                         lat = round(lat_c + dlat, 1)
@@ -730,6 +753,8 @@ class ExpansionForecastEngine:
         alertas: List[Dict],
         horizonte_dias: int = 90,
         top_celulas: int = 30,
+        *,
+        sandbox: Optional[bool] = None,
     ) -> ForecastResult:
         """Roda predição completa"""
         logger.info(f"ExpansionForecast: {len(alertas)} alertas, horizonte={horizonte_dias}d")
@@ -749,7 +774,7 @@ class ExpansionForecastEngine:
                     key=lambda x: x["alert_date"]
                 )
                 centroides = self.vector_model._centroides_mensais(alertas_ord)
-                H = self.hurst_model.calcular(centroides)
+                H = self.hurst_model.calcular([(lat, lon) for _, lat, lon in centroides])
                 vetor.hurst_espacial = round(H, 3)
 
                 # Ajustar confiança pelo Hurst
@@ -781,6 +806,8 @@ class ExpansionForecastEngine:
             celulas_risco=celulas,
             n_alertas_input=len(alertas),
             periodo_analise=periodo,
+            fontes=sorted({a["fonte"] for a in alertas if a.get("fonte")}),
+            sandbox=sandbox,
         )
 
     def _periodo_analise(self, alertas: List[Dict]) -> str:
@@ -798,6 +825,23 @@ def register_endpoints(app) -> None:
     try:
         from fastapi import Query as FQuery, HTTPException
         from fastapi.responses import PlainTextResponse
+        if __package__:
+            from .deter_real import load_deter_for_forecast
+            from .ingestion import IngestionUnavailable
+        else:
+            from deter_real import load_deter_for_forecast
+            from ingestion import IngestionUnavailable
+
+        def run_forecast(horizonte: int, sandbox: bool, n_meses: int) -> ForecastResult:
+            try:
+                alertas = (generate_expansion_data(n_months=n_meses) if sandbox
+                           else load_deter_for_forecast(n_months=n_meses))
+                return ExpansionForecastEngine().forecast(
+                    alertas, horizonte_dias=horizonte, sandbox=sandbox
+                )
+            except IngestionUnavailable as exc:
+                logger.warning("Dados DETER indisponíveis para previsão: %s", exc)
+                raise HTTPException(503, "Dados DETER indisponíveis para previsão.") from exc
 
         @app.get("/api/forecast/expansion")
         def forecast_expansion(
@@ -810,32 +854,17 @@ def register_endpoints(app) -> None:
             Retorna vetores de expansão e mapa de risco por célula.
             horizonte: dias para projeção (30/60/90/180/365)
             """
-            try:
-                if sandbox:
-                    alertas = generate_expansion_data(n_months=n_meses)
-                else:
-                    from ingestion import ingest
-                    alertas = ingest(sandbox=False, persist=False)
-                engine = ExpansionForecastEngine()
-                result = engine.forecast(alertas, horizonte_dias=horizonte)
-                return result.to_dict()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            return run_forecast(horizonte, sandbox, n_meses).to_dict()
 
         @app.get("/api/forecast/expansion/report",
                  response_class=PlainTextResponse)
         def forecast_report(
             horizonte: int  = FQuery(90, ge=30, le=365),
             sandbox:   bool = FQuery(True),
+            n_meses:   int  = FQuery(24, ge=6, le=60),
         ):
-            """Relatório de predição em texto — pronto para IBAMA/PF"""
-            try:
-                alertas = generate_expansion_data(n_months=24)
-                engine  = ExpansionForecastEngine()
-                result  = engine.forecast(alertas, horizonte_dias=horizonte)
-                return result.to_report()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            """Relatório em texto da análise preditiva."""
+            return run_forecast(horizonte, sandbox, n_meses).to_report()
 
         logger.info("ExpansionForecast: endpoints em /api/forecast/")
     except ImportError:
@@ -851,6 +880,7 @@ if __name__ == "__main__":
     os.environ.setdefault("SQLITE_PATH", ":memory:")
 
     # Tentar dados reais primeiro
+    sandbox = False
     try:
         from deter_real import load_deter_for_forecast
         alertas = load_deter_for_forecast(n_months=24)
@@ -861,9 +891,10 @@ if __name__ == "__main__":
         print(f"Dados reais indisponíveis ({e}) — usando série calibrada")
         alertas = generate_expansion_data(n_months=24, seed=42)
         print(f"Série calibrada: {len(alertas)} alertas")
+        sandbox = True
 
     engine = ExpansionForecastEngine()
-    result = engine.forecast(alertas, horizonte_dias=90, top_celulas=20)
+    result = engine.forecast(alertas, horizonte_dias=90, top_celulas=20, sandbox=sandbox)
 
     print(result.to_report())
 

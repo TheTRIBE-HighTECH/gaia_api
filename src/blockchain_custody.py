@@ -1,81 +1,26 @@
 """
-blockchain_custody.py — Cadeia de Custódia em Blockchain · GAIA
-TheTRIBE · gaiamother
+Registra hashes de relatórios para verificação externa de custódia.
 
-Âncora criptográfica de relatórios GAIA em blockchain público.
-Torna a evidência judicialmente imutável — qualquer juiz pode verificar.
+OpenTimestamps armazena uma prova pendente e permite atualizar o arquivo .ots
+quando o calendário publica a atestação. A confirmação exige um nó Bitcoin
+mainnet de confiança configurado em BITCOIN_RPC_URL.
 
-PROBLEMA QUE RESOLVE:
-  SHA-256 no banco SQLite não é suficiente — um réu pode alegar que o banco
-  foi adulterado APÓS a geração do relatório. Não há como provar o contrário.
-
-SOLUÇÃO:
-  Publicar o hash SHA-256 de cada relatório em blockchain público.
-  O blockchain registra o hash + timestamp de forma imutável e verificável
-  por qualquer pessoa, para sempre, sem depender do GAIA ou da TheTRIBE.
-
-TRÊS CAMADAS (custo crescente, imutabilidade crescente):
-
-  1. OpenTimestamps (GRATUITO) — âncora no Bitcoin via Merkle tree
-     · Submete hash a pools OTS que agregam em árvore Merkle
-     · Ancorado no Bitcoin (~1h) — prova criptográfica verificável offline
-     · Ferramenta: ots (pip install opentimestamps-client)
-     · Verificação: ots verify arquivo.ots (funciona sem internet com o bloco BTC)
-     · Reconhecido em litígios internacionais (RFC 3161 equivalente)
-
-  2. Polygon (MATIC ~0.001 USD/tx) — confirmação imediata
-     · Publica hash em smart contract público na rede Polygon PoS
-     · Confirmação em ~2 segundos
-     · Verificável em polygonscan.com por qualquer pessoa
-     · Requer: endereço MATIC com saldo mínimo
-
-  3. Bitcoin OP_RETURN (~1-5 USD/tx) — máxima imutabilidade
-     · Incorpora hash diretamente em transação Bitcoin
-     · Irreversível — 21M BTC de segurança econômica
-     · Verificável em qualquer block explorer para sempre
-     · Requer: endereço BTC com saldo
-
-CADEIA DE CUSTÓDIA COMPLETA:
-  Relatório gerado
-    → SHA-256 calculado localmente
-    → Submetido ao OTS pool (gratuito)
-    → Após ~1h: prova OTS disponível (âncora Bitcoin)
-    → Opcionalmente: publicado em Polygon (imediato)
-    → Certificado de custódia gerado (PDF/texto)
-    → Salvo no banco com: hash + tx_id + bloco + timestamp + prova OTS
-
-VERIFICAÇÃO POR TERCEIROS:
-  1. Qualquer pessoa baixa a prova OTS do servidor GAIA
-  2. Roda: `ots verify relatorio.ots`
-  3. Sistema verifica contra o Bitcoin sem precisar confiar no GAIA
-  4. Resultado: "Hash X estava no Bitcoin no bloco Y em YYYY-MM-DD HH:MM UTC"
-
-VALOR LEGAL:
-  · Equivalente a cartório eletrônico, sem depender de cartório
-  · Reconhecido pelo TSE (que usa OTS para atas de resultado eleitoral)
-  · Admitido como prova eletrônica nos termos do Art. 225 CC e Art. 369 CPC
-  · Custo total para 1.000 relatórios: R$0 (OTS) ou ~R$10 (Polygon)
-
-RODAR NO CLOUD SHELL:
-  export POLYGON_PRIVATE_KEY=0x...    # opcional — apenas para Polygon
-  export BTC_PRIVATE_KEY=...          # opcional — apenas para Bitcoin
-  python3 blockchain_custody.py --modo=ots
-  python3 blockchain_custody.py --modo=polygon --relatorio=GAIA-AI-20241201-001
+Polygon registra o digest no contrato GAIACustody e comprova a operação pelo
+evento Anchored. O processo requer SDK Web3, RPC Polygon PoS, contrato e conta
+de envio configurados. A publicação direta em Bitcoin via OP_RETURN não está
+implementada.
 """
 
 import os
 import sys
 import json
-import math
-import time
+import base64
 import hashlib
 import sqlite3
-import struct
-import urllib.request
-import urllib.parse
+from contextlib import closing
 from datetime import datetime, timezone
-from typing import List, Dict, Optional, Tuple
-from dataclasses import dataclass, field, asdict
+from typing import Dict, List, Literal, Optional, Tuple
+from dataclasses import dataclass
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -92,10 +37,12 @@ except ImportError:
 
 # SDK opcionais
 try:
-    import opentimestamps
-    from opentimestamps.core.timestamp import Timestamp
-    from opentimestamps.core.op import OpSHA256, OpPrepend, OpAppend
+    from bitcoin.rpc import Proxy as BitcoinRPC
     from opentimestamps.calendar import RemoteCalendar
+    from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAttestation, VerificationError
+    from opentimestamps.core.op import OpSHA256
+    from opentimestamps.core.serialize import BytesDeserializationContext, BytesSerializationContext
+    from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
     HAS_OTS = True
 except ImportError:
     HAS_OTS = False
@@ -119,10 +66,7 @@ OTS_POOLS        = [
 POLYGON_RPC      = os.getenv("POLYGON_RPC", "https://polygon-rpc.com")
 POLYGON_CONTRACT = os.getenv("POLYGON_CONTRACT", "")  # deploy uma vez
 POLYGON_KEY      = os.getenv("POLYGON_PRIVATE_KEY", "")
-BTC_API          = "https://blockstream.info/api"
-BTC_KEY          = os.getenv("BTC_PRIVATE_KEY", "")
-GAIA_WALLET_BTC  = os.getenv("GAIA_WALLET_BTC", "")
-GAIA_WALLET_MATIC= os.getenv("GAIA_WALLET_MATIC", "")
+BITCOIN_RPC_URL  = os.getenv("BITCOIN_RPC_URL", "")
 
 # ABI mínimo do smart contract GAIA Custody (Solidity)
 GAIA_CUSTODY_ABI = [
@@ -130,7 +74,6 @@ GAIA_CUSTODY_ABI = [
         "inputs": [
             {"name": "reportId",   "type": "string"},
             {"name": "hash",       "type": "bytes32"},
-            {"name": "timestamp",  "type": "uint256"},
         ],
         "name": "anchor",
         "outputs": [],
@@ -147,6 +90,17 @@ GAIA_CUSTODY_ABI = [
         ],
         "stateMutability": "view",
         "type": "function",
+    },
+    {
+        "name": "Anchored",
+        "type": "event",
+        "anonymous": False,
+        "inputs": [
+            {"name": "hash", "type": "bytes32", "indexed": True},
+            {"name": "reportId", "type": "string", "indexed": False},
+            {"name": "timestamp", "type": "uint256", "indexed": False},
+            {"name": "submitter", "type": "address", "indexed": False},
+        ],
     },
 ]
 
@@ -233,7 +187,7 @@ class CustodyRecord:
     bitcoin_timestamp: str = ""
 
     # Status geral
-    status:         str  = "PENDENTE"  # PENDENTE/OTS_SUBMETIDO/CONFIRMADO/ERRO
+    status:         str  = "PENDENTE"
     metodo:         str  = ""          # OTS/POLYGON/BITCOIN
 
     def url_verificacao(self) -> str:
@@ -260,6 +214,7 @@ MÉTODO         : {self.metodo}
 {"  Bitcoin TX : " + self.bitcoin_tx if self.bitcoin_tx else ""}
 {"  Bloco BTC  : " + str(self.bitcoin_bloco) if self.bitcoin_bloco else ""}
 {"  Polygon TX : " + self.polygon_tx if self.polygon_tx else ""}
+{"  Bloco OTS  : " + str(self.ots_bloco) if self.ots_confirmado else ""}
 {"  OTS Prova  : disponível em /api/custody/proof/" + self.report_id if self.ots_proof_b64 else ""}
 
 VERIFICAÇÃO:
@@ -268,13 +223,7 @@ VERIFICAÇÃO:
 
   Verificação offline (Bitcoin):
   pip install opentimestamps-client
-  ots verify {self.report_id}.ots
-
-BASE LEGAL:
-  · Art. 225 CC — documento eletrônico como prova
-  · Art. 369 CPC — prova documental eletrônica
-  · Art. 10 MP 2.200-2/2001 — validade de documentos eletrônicos
-  · Equivalente a registro em cartório, verificável por qualquer juiz
+  ots verify arquivo.ots -f arquivo-original
 
 SOBRE O GAIA:
   GAIA (Geospatial Amazon Intelligence Architecture) é um sistema
@@ -319,15 +268,23 @@ def init_db(db_path: str = DB_PATH) -> sqlite3.Connection:
         ON custody_records(report_hash);
         CREATE INDEX IF NOT EXISTS idx_custody_status
         ON custody_records(status);
+        CREATE TABLE IF NOT EXISTS custody_processing (
+            report_id TEXT PRIMARY KEY REFERENCES custody_records(report_id),
+            iniciado_em INTEGER NOT NULL DEFAULT 0,
+            consultado_em INTEGER NOT NULL DEFAULT 0
+        );
     """)
     conn.commit()
     return conn
 
 
-def salvar_record(record: CustodyRecord, db_path: str = DB_PATH):
-    conn = init_db(db_path)
-    conn.execute("""
-        INSERT OR REPLACE INTO custody_records
+class CustodyConflict(ValueError):
+    """O ID de custódia já está vinculado ao hash de outro conteúdo."""
+
+
+def _salvar_record(conn: sqlite3.Connection, record: CustodyRecord):
+    cursor = conn.execute("""
+        INSERT INTO custody_records
         (report_id, report_hash, gerado_em,
          ots_submetido, ots_timestamp, ots_proof_b64,
          ots_bitcoin_tx, ots_bloco, ots_confirmado,
@@ -335,6 +292,26 @@ def salvar_record(record: CustodyRecord, db_path: str = DB_PATH):
          bitcoin_tx, bitcoin_bloco, bitcoin_timestamp,
          status, metodo)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(report_id) DO UPDATE SET
+            ots_submetido=excluded.ots_submetido,
+            ots_timestamp=excluded.ots_timestamp,
+            ots_proof_b64=CASE WHEN custody_records.ots_bloco > 0 THEN custody_records.ots_proof_b64
+                               ELSE excluded.ots_proof_b64 END,
+            ots_bitcoin_tx=excluded.ots_bitcoin_tx,
+            ots_bloco=MAX(COALESCE(custody_records.ots_bloco, 0), excluded.ots_bloco),
+            ots_confirmado=CASE WHEN custody_records.ots_bloco > 0 THEN custody_records.ots_confirmado
+                                ELSE excluded.ots_confirmado END,
+            polygon_tx=excluded.polygon_tx,
+            polygon_bloco=MAX(COALESCE(custody_records.polygon_bloco, 0), excluded.polygon_bloco),
+            polygon_timestamp=CASE WHEN custody_records.polygon_bloco > 0 THEN custody_records.polygon_timestamp
+                                   ELSE excluded.polygon_timestamp END,
+            bitcoin_tx=excluded.bitcoin_tx,
+            bitcoin_bloco=excluded.bitcoin_bloco,
+            bitcoin_timestamp=excluded.bitcoin_timestamp,
+            status=CASE WHEN custody_records.ots_bloco > 0 OR custody_records.polygon_bloco > 0
+                        THEN 'CONFIRMADO' ELSE excluded.status END,
+            metodo=excluded.metodo
+        WHERE custody_records.report_hash=excluded.report_hash
     """, (
         record.report_id, record.report_hash, record.gerado_em,
         int(record.ots_submetido), record.ots_timestamp, record.ots_proof_b64,
@@ -343,162 +320,218 @@ def salvar_record(record: CustodyRecord, db_path: str = DB_PATH):
         record.bitcoin_tx, record.bitcoin_bloco, record.bitcoin_timestamp,
         record.status, record.metodo,
     ))
-    conn.commit()
-    conn.close()
+    if cursor.rowcount == 0:
+        raise CustodyConflict("Um relatório com esse ID já tem outro hash")
+
+
+def salvar_record(record: CustodyRecord, db_path: str = DB_PATH):
+    with closing(init_db(db_path)) as conn, conn:
+        _salvar_record(conn, record)
+
+
+def _carregar_record(conn: sqlite3.Connection, report_id: str) -> Optional[CustodyRecord]:
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT * FROM custody_records WHERE report_id = ?", (report_id,)
+    ).fetchone()
+    if row is None:
+        return None
+
+    columns = CustodyRecord.__dataclass_fields__
+    values = {name: row[name] for name in columns if row[name] is not None}
+    values.setdefault("gerado_em", "")
+    record = CustodyRecord(**values)
+    record.ots_submetido = bool(record.ots_submetido)
+    record.ots_confirmado = bool(record.ots_confirmado and record.ots_bloco > 0)
+    if record.status == "CONFIRMADO" and not (record.ots_confirmado or record.polygon_bloco or record.bitcoin_bloco):
+        if record.polygon_tx:
+            record.status = "POLYGON_SUBMETIDO"
+        elif record.ots_proof_b64:
+            record.status = "OTS_SUBMETIDO"
+        else:
+            record.status = "PENDENTE"
+    return record
 
 
 def carregar_record(report_id: str, db_path: str = DB_PATH) -> Optional[CustodyRecord]:
-    try:
-        conn = init_db(db_path)
-        conn.row_factory = sqlite3.Row
-        row = conn.execute(
-            "SELECT * FROM custody_records WHERE report_id = ?",
-            (report_id,)
-        ).fetchone()
-        conn.close()
-        if not row:
-            return None
-        r = dict(row)
-        return CustodyRecord(
-            report_id=r["report_id"], report_hash=r["report_hash"],
-            gerado_em=r["gerado_em"],
-            ots_submetido=bool(r["ots_submetido"]),
-            ots_timestamp=r["ots_timestamp"] or "",
-            ots_proof_b64=r["ots_proof_b64"] or "",
-            ots_bitcoin_tx=r["ots_bitcoin_tx"] or "",
-            ots_bloco=r["ots_bloco"] or 0,
-            ots_confirmado=bool(r["ots_confirmado"]),
-            polygon_tx=r["polygon_tx"] or "",
-            polygon_bloco=r["polygon_bloco"] or 0,
-            polygon_timestamp=r["polygon_timestamp"] or "",
-            bitcoin_tx=r["bitcoin_tx"] or "",
-            bitcoin_bloco=r["bitcoin_bloco"] or 0,
-            bitcoin_timestamp=r["bitcoin_timestamp"] or "",
-            status=r["status"] or "PENDENTE",
-            metodo=r["metodo"] or "",
-        )
-    except Exception as e:
-        logger.warning(f"Carregar record: {e}")
-        return None
+    with closing(init_db(db_path)) as conn:
+        return _carregar_record(conn, report_id)
+
+
+def _reservar_ancoragem(record: CustodyRecord, db_path: str) -> Tuple[CustodyRecord, bool]:
+    with closing(init_db(db_path)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = _carregar_record(conn, record.report_id)
+        now = int(datetime.now(timezone.utc).timestamp())
+        if existing:
+            if existing.report_hash != record.report_hash:
+                raise CustodyConflict("Um relatório com esse ID já tem outro hash")
+            if existing.status == "PROCESSANDO":
+                claim = conn.execute(
+                    "SELECT iniciado_em FROM custody_processing WHERE report_id = ?", (record.report_id,),
+                ).fetchone()
+                if claim and claim[0] > now - 300:
+                    return existing, False
+            elif existing.status not in ("ERRO", "INDISPONIVEL", "PENDENTE"):
+                return existing, False
+            record = existing
+        record.status = "PROCESSANDO"
+        _salvar_record(conn, record)
+        conn.execute("""
+            INSERT INTO custody_processing (report_id, iniciado_em) VALUES (?, ?)
+            ON CONFLICT(report_id) DO UPDATE SET iniciado_em=excluded.iniciado_em
+        """, (record.report_id, now))
+        return record, True
 
 
 # ══════════════════════════════════════════════════════════════════════
 # OPENTIMESTAMPS — ÂNCORA GRATUITA NO BITCOIN
 # ══════════════════════════════════════════════════════════════════════
 
+def _encode_ots_proof(timestamp) -> bytes:
+    ctx = BytesSerializationContext()
+    DetachedTimestampFile(OpSHA256(), timestamp).serialize(ctx)
+    return ctx.getbytes()
+
+
+def _decode_ots_proof(proof_b64: str, hash_hex: str):
+    digest = bytes.fromhex(hash_hex)
+    if len(digest) != 32:
+        raise ValueError("O hash deve conter 32 bytes")
+    proof = base64.b64decode(proof_b64, validate=True)
+    if not proof or len(proof) > 10_000:
+        raise ValueError("Tamanho de prova OTS inválido")
+    ctx = BytesDeserializationContext(proof)
+    if proof.startswith(DetachedTimestampFile.HEADER_MAGIC):
+        detached = DetachedTimestampFile.deserialize(ctx)
+        if detached.file_hash_op != OpSHA256() or detached.file_digest != digest:
+            raise ValueError("A prova OTS é de outro conteúdo")
+        return detached.timestamp
+    # As primeiras versões armazenavam a resposta do calendário sem o cabeçalho .ots.
+    timestamp = Timestamp.deserialize(ctx, digest)
+    ctx.assert_eof()
+    return timestamp
+
+
 def submeter_ots(hash_hex: str) -> Tuple[bool, str, str]:
-    """
-    Submete hash ao pool OpenTimestamps para ancoragem no Bitcoin.
-    GRATUITO — pools públicos mantidos pela comunidade Bitcoin.
-
-    Retorna: (sucesso, ots_proof_b64, mensagem)
-
-    Processo:
-      1. Submete hash SHA-256 raw (32 bytes) ao pool OTS
-      2. Pool agrega múltiplos hashes em árvore Merkle
-      3. Raiz da árvore é publicada em transação Bitcoin (~1h)
-      4. Prova OTS (.ots) comprova que o hash estava na árvore
-
-    NOTA: Funciona no Cloud Shell. Sandbox bloqueia *.opentimestamps.org
-    """
-    import base64
-
-    hash_bytes = bytes.fromhex(hash_hex)
-    if len(hash_bytes) != 32:
-        return False, "", "Hash deve ser SHA-256 (32 bytes)"
+    """Submete o hash ao calendário e armazena uma prova .ots pendente."""
+    if not HAS_OTS:
+        return False, "", "SDK OpenTimestamps indisponível"
+    digest = bytes.fromhex(hash_hex)
+    if len(digest) != 32:
+        return False, "", "O hash deve conter 32 bytes"
 
     for pool_url in OTS_POOLS:
         try:
-            req = urllib.request.Request(
-                f"{pool_url}/digest",
-                data=hash_bytes,
-                headers={
-                    "Content-Type":  "application/x-www-form-urlencoded",
-                    "Accept":        "application/vnd.opentimestamps.v1",
-                    "User-Agent":    "GAIA-EnvMon/2.0 (TheTRIBE)",
-                }
-            )
-            resp = urllib.request.urlopen(req, timeout=20)
-            ots_proof = resp.read()
-
-            if len(ots_proof) < 10:
-                continue
-
-            proof_b64 = base64.b64encode(ots_proof).decode("ascii")
-            logger.info(f"OTS: hash submetido ao pool {pool_url} ({len(ots_proof)} bytes)")
-            return True, proof_b64, f"Submetido ao {pool_url} — aguardar ~1h para âncora Bitcoin"
-
-        except urllib.error.HTTPError as e:
-            logger.warning(f"OTS pool {pool_url}: HTTP {e.code}")
-        except Exception as e:
-            logger.warning(f"OTS pool {pool_url}: {e}")
-
-    return False, "", "Todos os pools OTS inacessíveis (tentar no Cloud Shell)"
+            timestamp = RemoteCalendar(pool_url).submit(digest, timeout=10)
+            proof = _encode_ots_proof(timestamp)
+            return True, base64.b64encode(proof).decode("ascii"), "Aguardando âncora Bitcoin"
+        except Exception as exc:
+            logger.warning("Falha ao submeter ao calendário OTS (%s)", type(exc).__name__)
+    return False, "", "Calendários OpenTimestamps indisponíveis"
 
 
-def verificar_ots(proof_b64: str, hash_hex: str) -> Dict:
-    """
-    Verifica uma prova OTS contra o blockchain Bitcoin.
-    Não requer conexão com o GAIA — funciona standalone.
-    """
-    import base64
+def _atualizar_prova_ots(timestamp):
+    # Compromissos registrados em calendários aprovados podem receber novas atestações.
+    allowed = {
+        *OTS_POOLS,
+        "https://alice.btc.calendar.opentimestamps.org",
+        "https://bob.btc.calendar.opentimestamps.org",
+    }
+    pending = {
+        (digest, attestation.uri.rstrip("/"))
+        for digest, attestation in timestamp.all_attestations()
+        if isinstance(attestation, PendingAttestation) and attestation.uri.rstrip("/") in allowed
+    }
+    for commitment, calendar_url in sorted(pending)[:4]:
+        try:
+            upgrade = RemoteCalendar(calendar_url).get_timestamp(commitment, timeout=10)
+            # Fazer merge no nó do compromisso conserva o vínculo criptográfico com o documento.
+            nodes = [timestamp]
+            matches = []
+            while nodes:
+                node = nodes.pop()
+                if node.msg == commitment:
+                    matches.append(node)
+                nodes.extend(node.ops.values())
+            for node in matches:
+                node.merge(upgrade)
+        except Exception as exc:
+            logger.debug("Calendário OTS sem atualização (%s)", type(exc).__name__)
+    return timestamp
 
+
+def verificar_ots(proof_b64: str, hash_hex: str, *, atualizar: bool = False) -> Dict:
+    """Verifica apenas atestações Bitcoin ligadas ao hash e ao cabeçalho do bloco."""
     if not HAS_OTS:
-        return {
-            "valido": False,
-            "erro": "opentimestamps-client não instalado: pip install opentimestamps-client",
-            "verificacao_manual": f"ots verify arquivo.ots (onde arquivo.ots contém a prova)"
-        }
+        return {"valido": False, "status": "INDISPONIVEL", "erro": "SDK OpenTimestamps indisponível"}
+    try:
+        timestamp = _decode_ots_proof(proof_b64, hash_hex)
+    except Exception:
+        return {"valido": False, "status": "INVALIDO", "erro": "Prova OpenTimestamps inválida"}
+
+    if atualizar:
+        timestamp = _atualizar_prova_ots(timestamp)
+    result = {
+        "valido": False,
+        "status": "PENDENTE",
+        "proof_b64": base64.b64encode(_encode_ots_proof(timestamp)).decode("ascii"),
+    }
+    attestations = sorted(
+        (
+            (digest, attestation) for digest, attestation in timestamp.all_attestations()
+            if isinstance(attestation, BitcoinBlockHeaderAttestation)
+        ),
+        key=lambda item: item[1].height,
+    )
+    if not attestations:
+        return result
+    if not BITCOIN_RPC_URL:
+        return {**result, "status": "INDISPONIVEL", "erro": "Nó Bitcoin de verificação não configurado"}
 
     try:
-        from opentimestamps.core.serialize import DeserializationError
-        from opentimestamps.core.timestamp import Timestamp
-
-        proof_bytes = base64.b64decode(proof_b64)
-        hash_bytes  = bytes.fromhex(hash_hex)
-
-        # Parsear prova OTS
-        ctx = opentimestamps.core.serialize.BytesDeserializationContext(proof_bytes)
-        ts  = Timestamp.deserialize(ctx, hash_bytes)
-
-        # Verificar contra Bitcoin
-        from opentimestamps.calendar import RemoteCalendar
-        for pool_url in OTS_POOLS:
-            try:
-                cal = RemoteCalendar(pool_url)
-                ts  = cal.submit(hash_bytes)
+        with closing(BitcoinRPC(service_url=BITCOIN_RPC_URL, timeout=10)) as rpc:
+            chain = rpc.call("getblockchaininfo")
+            if chain["chain"] != "main" or chain["initialblockdownload"]:
+                return {**result, "status": "INDISPONIVEL", "erro": "Nó Bitcoin mainnet fora de sincronia"}
+            for digest, attestation in attestations[:8]:
+                if attestation.height < 1 or attestation.height > chain["blocks"]:
+                    continue
+                block_hash = rpc.getblockhash(attestation.height)
+                header = rpc.getblockheader(block_hash)
+                if header.GetHash() != block_hash:
+                    continue
+                try:
+                    verified_time = attestation.verify_against_blockheader(digest, header)
+                except VerificationError:
+                    continue
                 return {
-                    "valido":   True,
-                    "hash":     hash_hex,
-                    "pool":     pool_url,
-                    "mensagem": "Prova OTS válida — hash confirmado na âncora Bitcoin",
+                    **result,
+                    "valido": True,
+                    "status": "CONFIRMADO",
+                    "hash": hash_hex,
+                    "bitcoin_bloco": attestation.height,
+                    "bitcoin_timestamp": datetime.fromtimestamp(verified_time, timezone.utc).isoformat(),
                 }
-            except Exception:
-                continue
-
-        return {"valido": False, "erro": "Não foi possível verificar — tentar offline com `ots verify`"}
-
-    except Exception as e:
-        return {"valido": False, "erro": str(e)}
+    except Exception as exc:
+        logger.warning("Nó Bitcoin indisponível para verificação (%s)", type(exc).__name__)
+        return {**result, "status": "INDISPONIVEL", "erro": "Nó Bitcoin indisponível"}
+    return {**result, "erro": "Nenhuma atestação correspondeu a um bloco verificado"}
 
 
 def atualizar_ots_bitcoin(record: CustodyRecord) -> CustodyRecord:
-    """
-    Busca a transação Bitcoin que ancora a prova OTS.
-    Disponível ~1h após submissão.
-    """
+    """Tenta atualizar uma prova OTS e registrar uma confirmação verificável."""
     if not record.ots_proof_b64 or record.ots_confirmado:
         return record
 
-    # Tentar verificar se a prova já foi ancorada
-    result = verificar_ots(record.ots_proof_b64, record.report_hash)
-    if result.get("valido"):
+    result = verificar_ots(record.ots_proof_b64, record.report_hash, atualizar=True)
+    if "proof_b64" in result:
+        record.ots_proof_b64 = result["proof_b64"]
+    if result.get("valido") and result.get("bitcoin_bloco", 0) > 0:
         record.ots_confirmado = True
-        record.ots_bitcoin_tx = result.get("bitcoin_tx", "")
-        record.ots_bloco      = result.get("bitcoin_bloco", 0)
-        record.status         = "CONFIRMADO"
-        logger.info(f"OTS confirmado: {record.report_id} → Bitcoin bloco {record.ots_bloco}")
-
+        record.ots_bloco = result["bitcoin_bloco"]
+        record.ots_timestamp = result["bitcoin_timestamp"]
+        record.status = "CONFIRMADO"
     return record
 
 
@@ -506,100 +539,80 @@ def atualizar_ots_bitcoin(record: CustodyRecord) -> CustodyRecord:
 # POLYGON — SMART CONTRACT (CONFIRMAÇÃO IMEDIATA ~$0.001/tx)
 # ══════════════════════════════════════════════════════════════════════
 
-def anchor_polygon(report_id: str, hash_hex: str) -> Tuple[bool, str, str]:
-    """
-    Publica hash SHA-256 em smart contract na rede Polygon PoS.
+def _polygon_client():
+    w3 = Web3(Web3.HTTPProvider(POLYGON_RPC, request_kwargs={"timeout": 10}))
+    if w3.eth.chain_id != 137:
+        raise RuntimeError("O RPC configurado não é da rede Polygon PoS")
+    return w3
 
-    Custo: ~0.001 MATIC (~$0.001 USD)
-    Confirmação: ~2 segundos
-    Verificação: polygonscan.com/{tx_hash}
 
-    Requer:
-      - POLYGON_PRIVATE_KEY: chave privada da wallet GAIA
-      - POLYGON_CONTRACT: endereço do contrato GAIACustody deployado
+def _polygon_contract(w3):
+    return w3.eth.contract(
+        address=Web3.to_checksum_address(POLYGON_CONTRACT),
+        abi=GAIA_CUSTODY_ABI,
+    )
 
-    Deploy do contrato (uma vez):
-      from blockchain_custody import deploy_polygon_contract
-      addr = deploy_polygon_contract()
-      export POLYGON_CONTRACT={addr}
 
-    NOTA: Funciona no Cloud Shell com POLYGON_PRIVATE_KEY configurada.
-    """
-    if not HAS_WEB3:
-        return False, "", "web3 não instalado: pip install web3"
+def anchor_polygon(report_id: str, hash_hex: str, *, on_signed=None) -> Tuple[bool, str, str]:
+    """Envia a transação Polygon e retorna o hash da tentativa de transmissão."""
+    if not HAS_WEB3 or not POLYGON_KEY or not POLYGON_CONTRACT:
+        return False, "", "SDK ou configuração Polygon indisponível"
 
-    if not POLYGON_KEY:
-        return False, "", "POLYGON_PRIVATE_KEY não configurada"
-
-    if not POLYGON_CONTRACT:
-        return False, "", "POLYGON_CONTRACT não configurado — fazer deploy primeiro"
-
+    tx_hex = ""
     try:
-        w3 = Web3(Web3.HTTPProvider(POLYGON_RPC))
-        if not w3.is_connected():
-            return False, "", f"Polygon RPC inacessível: {POLYGON_RPC}"
-
+        w3 = _polygon_client()
         account = w3.eth.account.from_key(POLYGON_KEY)
-        contract = w3.eth.contract(
-            address=Web3.to_checksum_address(POLYGON_CONTRACT),
-            abi=GAIA_CUSTODY_ABI,
-        )
-
-        # Preparar hash como bytes32
-        hash_bytes32 = bytes.fromhex(hash_hex)
-
-        # Estimar gas
-        gas = contract.functions.anchor(report_id, hash_bytes32).estimate_gas(
-            {"from": account.address}
-        )
-
-        # Montar transação
-        tx = contract.functions.anchor(report_id, hash_bytes32).build_transaction({
-            "from":     account.address,
-            "gas":      gas + 10000,
+        contract = _polygon_contract(w3)
+        call = contract.functions.anchor(report_id, bytes.fromhex(hash_hex))
+        gas = call.estimate_gas({"from": account.address})
+        tx = call.build_transaction({
+            "from": account.address,
+            "gas": gas + 10_000,
             "gasPrice": w3.eth.gas_price,
-            "nonce":    w3.eth.get_transaction_count(account.address),
-            "chainId":  137,  # Polygon PoS mainnet
+            "nonce": w3.eth.get_transaction_count(account.address, "pending"),
+            "chainId": 137,
         })
-
-        # Assinar e enviar
         signed = account.sign_transaction(tx)
-        tx_hash = w3.eth.send_raw_transaction(signed.rawTransaction)
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=60)
-
-        tx_hex  = tx_hash.hex()
-        bloco   = receipt.blockNumber
-        ts_on   = datetime.fromtimestamp(
-            w3.eth.get_block(bloco).timestamp, tz=timezone.utc
-        ).isoformat()
-
-        logger.info(f"Polygon: {report_id} → tx {tx_hex[:16]}... bloco {bloco}")
-        return True, tx_hex, f"Ancorado na Polygon — bloco {bloco}"
-
-    except Exception as e:
-        logger.error(f"Polygon anchor: {e}")
-        return False, "", str(e)
+        tx_hex = Web3.to_hex(signed.hash)
+        if on_signed is not None:
+            on_signed(tx_hex)
+        w3.eth.send_raw_transaction(signed.raw_transaction)
+        if on_signed is None:
+            w3.eth.wait_for_transaction_receipt(tx_hex, timeout=30)
+            result = verificar_polygon(tx_hex, report_id=report_id, hash_hex=hash_hex)
+            return result["valido"], tx_hex, result["status"]
+        return True, tx_hex, "Transação enviada. Aguarda confirmação do contrato."
+    except Exception as exc:
+        logger.warning("Envio Polygon não confirmado (%s)", type(exc).__name__)
+        return False, tx_hex, "Resposta de envio Polygon indisponível"
 
 
-def verificar_polygon(tx_hash: str) -> Dict:
-    """Verifica transação Polygon via RPC público"""
-    if not HAS_WEB3:
-        return {"valido": False, "url": f"https://polygonscan.com/tx/{tx_hash}"}
-
+def verificar_polygon(tx_hash: str, *, report_id: Optional[str] = None, hash_hex: Optional[str] = None) -> Dict:
+    """Confirma o evento emitido pelo contrato com o ID e o hash esperados."""
+    result = {"valido": False, "status": "PENDENTE", "url": f"https://polygonscan.com/tx/{tx_hash}"}
+    if not HAS_WEB3 or not POLYGON_CONTRACT:
+        return {**result, "status": "INDISPONIVEL"}
     try:
-        w3      = Web3(Web3.HTTPProvider(POLYGON_RPC))
+        w3 = _polygon_client()
         receipt = w3.eth.get_transaction_receipt(tx_hash)
-        if receipt and receipt.status == 1:
-            return {
-                "valido":  True,
-                "bloco":   receipt.blockNumber,
-                "status":  "CONFIRMADO",
-                "url":     f"https://polygonscan.com/tx/{tx_hash}",
-            }
-        return {"valido": False, "url": f"https://polygonscan.com/tx/{tx_hash}"}
-    except Exception as e:
-        return {"valido": False, "erro": str(e),
-                "url": f"https://polygonscan.com/tx/{tx_hash}"}
+        if receipt["status"] != 1:
+            return {**result, "status": "ERRO", "erro": "A transação Polygon foi revertida"}
+        contract = _polygon_contract(w3)
+        target_hash = bytes.fromhex(hash_hex) if hash_hex is not None else None
+        for event in contract.events.Anchored().process_receipt(receipt):
+            if (
+                event["address"].lower() == contract.address.lower()
+                and (report_id is None or event["args"]["reportId"] == report_id)
+                and (target_hash is None or event["args"]["hash"] == target_hash)
+            ):
+                return {
+                    **result, "valido": True, "status": "CONFIRMADO", "bloco": receipt["blockNumber"],
+                    "timestamp": datetime.fromtimestamp(event["args"]["timestamp"], timezone.utc).isoformat(),
+                }
+        return {**result, "status": "ERRO", "erro": "Evento de ancoragem correspondente ausente"}
+    except Exception as exc:
+        logger.debug("Resultado de transação Polygon indisponível (%s)", type(exc).__name__)
+        return result
 
 
 def deploy_polygon_contract() -> str:
@@ -628,7 +641,7 @@ def deploy_polygon_contract() -> str:
         )
         contract_iface = compiled["<stdin>:GAIACustody"]
 
-        w3      = Web3(Web3.HTTPProvider(POLYGON_RPC))
+        w3 = _polygon_client()
         account = w3.eth.account.from_key(POLYGON_KEY)
         contract = w3.eth.contract(
             abi=contract_iface["abi"],
@@ -643,7 +656,7 @@ def deploy_polygon_contract() -> str:
             "chainId":  137,
         })
         signed  = account.sign_transaction(tx)
-        tx_hash = w3.eth.send_raw_transaction(signed.rawTransaction)
+        tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
         addr    = receipt.contractAddress
 
@@ -658,58 +671,8 @@ def deploy_polygon_contract() -> str:
 # ══════════════════════════════════════════════════════════════════════
 
 def anchor_bitcoin_opreturn(report_id: str, hash_hex: str) -> Tuple[bool, str, str]:
-    """
-    Incorpora hash SHA-256 em transação Bitcoin via OP_RETURN.
-
-    OP_RETURN permite armazenar até 80 bytes em uma transação Bitcoin.
-    32 bytes (SHA-256) + 16 bytes (report_id) = 48 bytes.
-
-    Custo: taxa de mineração atual (~$1-5 USD dependendo da fee)
-    Confirmação: ~10 minutos (1 bloco)
-    Imutabilidade: máxima — 21M BTC de segurança econômica
-
-    Requer:
-      - GAIA_WALLET_BTC: endereço Bitcoin com saldo (para pagar fee)
-      - BTC_PRIVATE_KEY: chave privada correspondente
-
-    Usa Blockstream Esplora API (sem autenticação para broadcast).
-
-    NOTA: Use com moderação — cada OP_RETURN é uma transação Bitcoin real.
-    Para volume alto, prefira OTS (que agrega milhares de hashes em 1 tx).
-    """
-    if not GAIA_WALLET_BTC or not BTC_KEY:
-        return False, "", "BTC_PRIVATE_KEY e GAIA_WALLET_BTC não configurados"
-
-    try:
-        # Montar payload OP_RETURN: prefix GAIA (4 bytes) + hash (32 bytes)
-        prefix   = b"GAIA"
-        payload  = prefix + bytes.fromhex(hash_hex)  # 36 bytes total
-
-        # Buscar UTXOs da wallet GAIA
-        utxo_url = f"{BTC_API}/address/{GAIA_WALLET_BTC}/utxo"
-        req      = urllib.request.Request(utxo_url,
-                       headers={"User-Agent": "GAIA-EnvMon/2.0"})
-        resp     = urllib.request.urlopen(req, timeout=15)
-        utxos    = json.loads(resp.read())
-
-        if not utxos:
-            return False, "", f"Sem UTXOs na wallet {GAIA_WALLET_BTC}"
-
-        # Para simplificar: mostrar como construir a tx
-        # Em produção usar: python-bitcoinlib ou bit library
-        logger.info(f"Bitcoin OP_RETURN: {len(utxos)} UTXOs disponíveis")
-        logger.info(f"Payload: {payload.hex()} ({len(payload)} bytes)")
-        logger.info("Usar: pip install bit  →  bit.PrivateKey().send([(...,'OP_RETURN',...)])")
-
-        return False, "", (
-            "Implementação Bitcoin requer: pip install bit\n"
-            "Ver documentação: bit.readthedocs.io\n"
-            f"Payload pronto: {payload.hex()}"
-        )
-
-    except Exception as e:
-        logger.error(f"Bitcoin OP_RETURN: {e}")
-        return False, "", str(e)
+    """Informa a indisponibilidade do modo Bitcoin direto."""
+    return False, "", "Bitcoin OP_RETURN não implementado. Use OpenTimestamps."
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -717,173 +680,144 @@ def anchor_bitcoin_opreturn(report_id: str, hash_hex: str) -> Tuple[bool, str, s
 # ══════════════════════════════════════════════════════════════════════
 
 class CustodyEngine:
-    """
-    Engine de cadeia de custódia blockchain para relatórios GAIA.
-
-    Prioridade de ancoragem:
-      1. OpenTimestamps (gratuito, ~1h para âncora Bitcoin)
-      2. Polygon (imediato, ~$0.001)
-      3. Bitcoin OP_RETURN (imediato, ~$1-5, máxima imutabilidade)
-    """
+    """Registra o digest do relatório e acompanha comprovações externas."""
 
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
-        init_db(db_path)
+        with closing(init_db(db_path)):
+            pass
 
-    def ancorar(
-        self,
-        report_id: str,
-        conteudo:  str,
-        metodo:    str = "ots",   # ots / polygon / bitcoin / todos
-    ) -> CustodyRecord:
-        """
-        Ancora um relatório na blockchain.
+    def ancorar(self, report_id: str, conteudo: str, metodo: str = "ots") -> CustodyRecord:
+        if metodo not in ("ots", "polygon", "bitcoin", "todos"):
+            raise ValueError("Método de custódia inválido")
+        if not report_id.strip() or not conteudo:
+            raise ValueError("Identificador e conteúdo do relatório são obrigatórios")
 
-        Args:
-          report_id: identificador único do relatório GAIA
-          conteudo:  conteúdo completo do relatório (texto ou JSON)
-          metodo:    qual blockchain usar
+        hash_hex = hashlib.sha256(conteudo.encode("utf-8")).hexdigest()
+        now = datetime.now(timezone.utc).isoformat()
+        record, reserved = _reservar_ancoragem(CustodyRecord(report_id, hash_hex, now), self.db_path)
+        if not reserved:
+            return record
 
-        Returns:
-          CustodyRecord com prova de ancoragem
-        """
-        # Calcular hash SHA-256 do conteúdo
-        hash_bytes = hashlib.sha256(conteudo.encode("utf-8")).digest()
-        hash_hex   = hash_bytes.hex()
-        now_utc    = datetime.now(timezone.utc).isoformat()
-
-        logger.info(f"CustodyEngine: ancorando {report_id}")
-        logger.info(f"  Hash SHA-256: {hash_hex}")
-
-        record = CustodyRecord(
-            report_id=report_id,
-            report_hash=hash_hex,
-            gerado_em=now_utc,
-            status="PENDENTE",
-        )
-
-        # Salvar localmente primeiro (garantia mínima)
-        salvar_record(record, self.db_path)
-
-        # Tentar ancoragem
+        record.status = "INDISPONIVEL"
+        record.metodo = metodo.upper()
         if metodo in ("ots", "todos"):
-            ok, proof_b64, msg = submeter_ots(hash_hex)
+            ok, proof, message = submeter_ots(hash_hex)
             if ok:
                 record.ots_submetido = True
-                record.ots_timestamp = now_utc
-                record.ots_proof_b64 = proof_b64
-                record.status        = "OTS_SUBMETIDO"
-                record.metodo        = "OTS"
-                logger.info(f"  OTS: {msg}")
+                record.ots_timestamp = now
+                record.ots_proof_b64 = proof
+                record.status = "OTS_SUBMETIDO"
+                record.metodo = "OTS"
             else:
-                logger.warning(f"  OTS falhou: {msg}")
+                logger.info("Submissão OTS indisponível: %s", message)
 
-        if metodo in ("polygon", "todos") and POLYGON_KEY and POLYGON_CONTRACT:
-            ok, tx, msg = anchor_polygon(report_id, hash_hex)
-            if ok:
-                record.polygon_tx        = tx
-                record.polygon_timestamp = now_utc
-                record.status            = "CONFIRMADO"
-                record.metodo            = record.metodo + "+POLYGON" if record.metodo else "POLYGON"
-                logger.info(f"  Polygon: {msg}")
+        if metodo in ("polygon", "todos"):
+            def guardar_tx(tx_hash):
+                record.polygon_tx = tx_hash
+                record.status = "POLYGON_SUBMETIDO"
+                record.metodo = "OTS+POLYGON" if record.ots_submetido else "POLYGON"
+                salvar_record(record, self.db_path)
 
-        if metodo == "bitcoin" and BTC_KEY:
-            ok, tx, msg = anchor_bitcoin_opreturn(report_id, hash_hex)
-            if ok:
-                record.bitcoin_tx        = tx
-                record.bitcoin_timestamp = now_utc
-                record.status            = "CONFIRMADO"
-                record.metodo            = "BITCOIN_OP_RETURN"
+            _, tx_hash, _ = anchor_polygon(report_id, hash_hex, on_signed=guardar_tx)
+            if tx_hash:
+                # Acompanhar o mesmo hash após timeout evita nova transmissão em uma repetição.
+                record.polygon_tx = tx_hash
+                record.status = "POLYGON_SUBMETIDO"
+                record.metodo = "OTS+POLYGON" if record.ots_submetido else "POLYGON"
 
-        # Salvar com status atualizado
         salvar_record(record, self.db_path)
-        return record
+        return carregar_record(report_id, self.db_path) or record
 
     def verificar(self, report_id: str, conteudo: str = "") -> Dict:
-        """Verifica a cadeia de custódia de um relatório"""
+        """Consulta as confirmações registradas, sem submeter transações."""
         record = carregar_record(report_id, self.db_path)
         if not record:
             return {"valido": False, "erro": f"Relatório {report_id} não encontrado"}
 
         resultado = {
-            "report_id":   record.report_id,
-            "hash":        record.report_hash,
-            "gerado_em":   record.gerado_em,
-            "status":      record.status,
-            "metodo":      record.metodo,
-            "url":         record.url_verificacao(),
+            "report_id": record.report_id,
+            "hash": record.report_hash,
+            "gerado_em": record.gerado_em,
+            "status": record.status,
+            "metodo": record.metodo,
+            "url": record.url_verificacao(),
         }
-
-        # Verificar integridade do conteúdo (se fornecido)
         if conteudo:
-            hash_atual = hashlib.sha256(conteudo.encode()).hexdigest()
-            resultado["hash_valido"] = (hash_atual == record.report_hash)
-            if not resultado["hash_valido"]:
-                resultado["aviso"] = "CONTEÚDO ALTERADO — hash não confere"
+            hash_atual = hashlib.sha256(conteudo.encode("utf-8")).hexdigest()
+            resultado["hash_valido"] = hash_atual == record.report_hash
 
-        # Verificar Polygon
         if record.polygon_tx:
-            pol_result = verificar_polygon(record.polygon_tx)
-            resultado["polygon"] = pol_result
-
-        # Verificar OTS
+            resultado["polygon"] = {
+                "valido": bool(record.polygon_bloco),
+                "bloco": record.polygon_bloco,
+                "status": "CONFIRMADO" if record.polygon_bloco else "PENDENTE",
+                "url": f"https://polygonscan.com/tx/{record.polygon_tx}",
+            }
         if record.ots_proof_b64:
-            # Tentar atualizar se ainda não confirmado
-            if not record.ots_confirmado:
-                record = atualizar_ots_bitcoin(record)
-                salvar_record(record, self.db_path)
             resultado["ots"] = {
-                "submetido":  record.ots_submetido,
+                "submetido": record.ots_submetido,
                 "confirmado": record.ots_confirmado,
                 "bitcoin_tx": record.ots_bitcoin_tx,
-                "bloco":      record.ots_bloco,
+                "bloco": record.ots_bloco,
+                "proof_url": f"/api/custody/proof/{record.report_id}",
             }
-
         return resultado
 
     def listar(self, limit: int = 50) -> List[Dict]:
-        """Lista todos os registros de custódia"""
-        conn = init_db(self.db_path)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute("""
-            SELECT report_id, report_hash, gerado_em, status, metodo,
-                   ots_confirmado, polygon_tx, bitcoin_tx
-            FROM custody_records
-            ORDER BY criado_em DESC LIMIT ?
-        """, (limit,)).fetchall()
-        conn.close()
-        return [dict(r) for r in rows]
+        with closing(init_db(self.db_path)) as conn:
+            report_ids = conn.execute(
+                "SELECT report_id FROM custody_records ORDER BY criado_em DESC LIMIT ?", (limit,),
+            ).fetchall()
+            fields = ("report_id", "report_hash", "gerado_em", "status", "metodo", "ots_confirmado",
+                      "polygon_tx", "bitcoin_tx")
+            return [
+                {field: getattr(record, field) for field in fields}
+                for (report_id,) in report_ids
+                if (record := _carregar_record(conn, report_id)) is not None
+            ]
 
     def gerar_certificado(self, report_id: str) -> str:
-        """Gera o certificado de custódia para juntar ao processo judicial"""
         record = carregar_record(report_id, self.db_path)
         if not record:
             return f"Relatório {report_id} não encontrado no banco de custódia"
         return record.certificado_texto()
 
-    def processar_fila_pendentes(self):
-        """
-        Processa relatórios pendentes de confirmação OTS.
-        Rodar periodicamente (cron a cada hora) para atualizar status.
-        """
-        conn = init_db(self.db_path)
-        conn.row_factory = sqlite3.Row
-        pendentes = conn.execute("""
-            SELECT report_id FROM custody_records
-            WHERE status = 'OTS_SUBMETIDO'
-            AND ots_proof_b64 != ''
-            AND ots_confirmado = 0
-        """).fetchall()
-        conn.close()
-
-        logger.info(f"Processando {len(pendentes)} registros OTS pendentes")
-        for row in pendentes:
-            record = carregar_record(row["report_id"], self.db_path)
-            if record:
-                record = atualizar_ots_bitcoin(record)
-                salvar_record(record, self.db_path)
-                if record.ots_confirmado:
-                    logger.info(f"  {record.report_id}: CONFIRMADO no Bitcoin")
+    def processar_fila_pendentes(self, limit: int = 5) -> Dict:
+        """Atualiza provas pendentes em lotes limitados."""
+        with closing(init_db(self.db_path)) as conn:
+            report_ids = conn.execute("""
+                SELECT r.report_id FROM custody_records AS r
+                LEFT JOIN custody_processing AS p ON p.report_id = r.report_id
+                WHERE status NOT IN ('PROCESSANDO', 'ERRO') AND (
+                    (ots_proof_b64 != '' AND (ots_confirmado = 0 OR COALESCE(ots_bloco, 0) = 0))
+                    OR (polygon_tx != '' AND COALESCE(polygon_bloco, 0) = 0)
+                )
+                ORDER BY COALESCE(p.consultado_em, 0), r.criado_em ASC LIMIT ?
+            """, (limit,)).fetchall()
+        confirmed = 0
+        for (report_id,) in report_ids:
+            record = carregar_record(report_id, self.db_path)
+            if not record:
+                continue
+            record = atualizar_ots_bitcoin(record)
+            if record.polygon_tx and not record.polygon_bloco:
+                result = verificar_polygon(record.polygon_tx, report_id=record.report_id, hash_hex=record.report_hash)
+                if result["valido"]:
+                    record.polygon_bloco = result["bloco"]
+                    record.polygon_timestamp = result["timestamp"]
+                    record.status = "CONFIRMADO"
+                elif result["status"] == "ERRO" and not record.ots_submetido:
+                    record.status = "ERRO"
+            with closing(init_db(self.db_path)) as conn, conn:
+                _salvar_record(conn, record)
+                conn.execute("""
+                    INSERT INTO custody_processing (report_id, consultado_em) VALUES (?, ?)
+                    ON CONFLICT(report_id) DO UPDATE SET consultado_em=excluded.consultado_em
+                """, (record.report_id, int(datetime.now(timezone.utc).timestamp())))
+            if record.status == "CONFIRMADO":
+                confirmed += 1
+        return {"processados": len(report_ids), "confirmados": confirmed}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -910,15 +844,15 @@ def ancorar_relatorio_gaia(
 def register_endpoints(app) -> None:
     try:
         from fastapi import Query as FQ, HTTPException, Body
-        from fastapi.responses import PlainTextResponse
+        from fastapi.responses import PlainTextResponse, Response
 
         engine = CustodyEngine()
 
         @app.post("/api/custody/ancorar")
         def custody_ancorar(
-            report_id: str = FQ(...),
-            conteudo:  str = Body(..., embed=True),
-            metodo:    str = FQ("ots"),
+            report_id: str = FQ(..., min_length=1, max_length=200),
+            conteudo: str = Body(..., embed=True, min_length=1, max_length=2_000_000),
+            metodo: Literal["ots", "polygon", "bitcoin", "todos"] = FQ("ots"),
         ):
             """
             Ancora um relatório na blockchain.
@@ -936,42 +870,51 @@ def register_endpoints(app) -> None:
                     "bitcoin_tx":  record.bitcoin_tx,
                     "url_verificacao": record.url_verificacao(),
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except CustodyConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
 
         @app.get("/api/custody/verificar/{report_id}")
         def custody_verificar(report_id: str):
             """Verifica a cadeia de custódia de um relatório"""
-            try:
-                return engine.verificar(report_id)
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            result = engine.verificar(report_id)
+            if "erro" in result:
+                raise HTTPException(404, result["erro"])
+            return result
 
         @app.get("/api/custody/certificado/{report_id}",
                  response_class=PlainTextResponse)
         def custody_certificado(report_id: str):
             """Certificado de custódia — formato para processo judicial"""
+            record = carregar_record(report_id, engine.db_path)
+            if not record:
+                raise HTTPException(404, "Relatório não encontrado")
+            return record.certificado_texto()
+
+        @app.get("/api/custody/proof/{report_id}", response_class=Response)
+        def custody_proof(report_id: str):
+            record = carregar_record(report_id, engine.db_path)
+            if not record or not record.ots_proof_b64:
+                raise HTTPException(404, "Prova não encontrada")
+            if not HAS_OTS:
+                raise HTTPException(503, "SDK OpenTimestamps indisponível")
             try:
-                return engine.gerar_certificado(report_id)
-            except Exception as e:
-                raise HTTPException(500, str(e))
+                proof = _encode_ots_proof(_decode_ots_proof(record.ots_proof_b64, record.report_hash))
+            except Exception as exc:
+                raise HTTPException(422, "Prova armazenada inválida") from exc
+            return Response(proof, media_type="application/vnd.opentimestamps.v1",
+                            headers={"Content-Disposition": 'attachment; filename="gaia.ots"'})
 
         @app.get("/api/custody/listar")
-        def custody_listar(limit: int = FQ(50)):
+        def custody_listar(limit: int = FQ(50, ge=1, le=200)):
             """Lista registros de custódia"""
-            try:
-                return {"registros": engine.listar(limit)}
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            return {"registros": engine.listar(limit)}
 
         @app.post("/api/custody/processar-fila")
-        def custody_processar_fila():
-            """Processa registros OTS pendentes de confirmação Bitcoin"""
-            try:
-                engine.processar_fila_pendentes()
-                return {"status": "ok"}
-            except Exception as e:
-                raise HTTPException(500, str(e))
+        def custody_processar_fila(limit: int = FQ(5, ge=1, le=50)):
+            """Processa transações e provas pendentes de confirmação."""
+            return {"status": "ok", **engine.processar_fila_pendentes(limit)}
 
         logger.info("BlockchainCustody: endpoints em /api/custody/")
     except ImportError:
@@ -999,7 +942,7 @@ if __name__ == "__main__":
     print(f"  OTS disponível  : {HAS_OTS}")
     print(f"  Web3 disponível : {HAS_WEB3}")
     print(f"  Polygon key     : {'configurada' if POLYGON_KEY else 'não configurada'}")
-    print(f"  Bitcoin key     : {'configurada' if BTC_KEY else 'não configurada'}")
+    print(f"  Nó Bitcoin      : {'configurado' if BITCOIN_RPC_URL else 'não configurado'}")
     print()
 
     engine = CustodyEngine()

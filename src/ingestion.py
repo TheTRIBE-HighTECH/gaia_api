@@ -1,21 +1,48 @@
 """src/ingestion.py — Pipeline de ingestão DETER/PRODES + sandbox"""
-import asyncio, hashlib, json, os, sys
-from datetime import datetime, timedelta
-from typing import List, Dict, Optional
+import asyncio
+import hashlib
+import json
+import math
+import os
+import sys
+from datetime import date, datetime, timedelta, timezone
+from typing import List, Dict
+
 import numpy as np
+from pyproj import Geod
+from shapely import box, make_valid, union_all
+from shapely.errors import GEOSException
+from shapely.geometry import shape
+from shapely.geometry.polygon import orient
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path: sys.path.insert(0, _p)
 
-from config.settings import config, logger, IS_GCP
-from database import db
+from config.settings import config, logger
+
+if __package__:
+    from .database import db
+else:
+    from database import db
 
 try:
     import aiohttp
     HAS_AIOHTTP = True
 except ImportError:
     HAS_AIOHTTP = False
+
+DETER_SOURCE = "DETER-AMZ/INPE"
+PRODES_SOURCE = "PRODES/INPE"
+SANDBOX_SOURCE = "sandbox/synthetic"
+OVERLAP_METHOD = "bbox_aproximada"
+AREA_GEOD = Geod(ellps="WGS84")
+DETER_FEATURE_LIMIT = 10_000
+
+
+class IngestionUnavailable(RuntimeError):
+    """A fonte não pôde confirmar o resultado da consulta."""
+
 
 PRODES_KM2 = {
     2000:18226,2001:18165,2002:21651,2003:25396,2004:27772,2005:19014,
@@ -31,6 +58,7 @@ TERRAS_INDIGENAS = [
     {"nome":"Uru-Eu-Wau-Wau",  "bbox":(-64.0,-11.5,-61.5,-8.5), "homologada":True},
     {"nome":"Ituna/Itatá",     "bbox":(-53.5,-3.5, -52.0,-2.0), "homologada":False},
     {"nome":"Trincheira Bacajá","bbox":(-53.0,-5.0,-50.5,-2.5), "homologada":True},
+    {"nome":"Alto Rio Guamá",    "bbox":(-47.5,-2.5, -46.0,-1.5), "homologada":True},
 ]
 UCS = [
     {"nome":"APA Triunfo do Xingu",  "bbox":(-53.5,-6.5,-51.0,-4.5)},
@@ -58,8 +86,8 @@ def _check_uc(lon, lat):
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3]: return uc["nome"]
     return None
 
-def _risk(area_ha, ti, uc, tipo, month, rng):
-    s = float(rng.uniform(0.1, 0.25))
+def _risk(area_ha, ti, uc, tipo, month, rng=None):
+    s = float(rng.uniform(0.1, 0.25)) if rng is not None else 0.175
     if ti:
         ti_obj = next((t for t in TERRAS_INDIGENAS if t["nome"]==ti), None)
         s += 0.40 if ti_obj and ti_obj["homologada"] else 0.25
@@ -76,105 +104,252 @@ def _nivel(score):
     if score >= 0.35: return "MÉDIO"
     return "BAIXO"
 
-def generate_sandbox_alerts(n=500, year=2023, seed=42) -> List[Dict]:
+def generate_sandbox_alerts(n=500, year=2023, seed=42, *, date_range=None) -> List[Dict]:
     rng = np.random.default_rng(seed)
     ws = [a["w"] for a in PRESSURE_AXES]
     month_w = np.array([0.03,0.03,0.04,0.06,0.09,0.14,0.15,0.14,0.13,0.10,0.05,0.04])
     month_w /= month_w.sum()
     base = datetime(year, 1, 1)
+    id_prefix = f"ALT-{year}"
+    if date_range is not None:
+        start, end = date_range
+        span = (end - start).days
+        id_prefix = f"ALT-SIM-{start:%Y%m%d}-{end:%Y%m%d}"
     alerts = []
     for i in range(n):
         ax  = PRESSURE_AXES[rng.choice(len(PRESSURE_AXES), p=ws)]
         lon = float(np.clip(rng.uniform(*ax["lon"]) + rng.normal(0,0.3), -75, -44))
         lat = float(np.clip(rng.uniform(*ax["lat"]) + rng.normal(0,0.2), -18,  5))
-        month = int(rng.choice(12, p=month_w)) + 1
-        date  = base.replace(month=month, day=int(rng.integers(1,28))).strftime("%Y-%m-%d")
+        if date_range is None:
+            month = int(rng.choice(12, p=month_w)) + 1
+            when = base.replace(month=month, day=int(rng.integers(1, 28))).date()
+        else:
+            when = start + timedelta(days=int(rng.integers(span + 1)))
+            month = when.month
+        day = when.isoformat()
         area  = float(np.clip(rng.lognormal(
             3.0 if ax["tipo"]=="garimpo_madeira" else 5.5, 0.9), 1, 5000))
         ti    = _check_ti(lon, lat)
         uc    = _check_uc(lon, lat)
         risk  = _risk(area, ti, uc, ax["tipo"], month, rng)
-        rec   = f"{lon:.6f}|{lat:.6f}|{date}|{area:.2f}"
+        rec   = f"{lon:.6f}|{lat:.6f}|{day}|{area:.2f}"
         h     = hashlib.sha256(rec.encode()).hexdigest()[:16]
         alerts.append({
-            "id":f"ALT-{year}-{i+1:05d}","alert_date":date,
+            "id":f"{id_prefix}-{i+1:05d}","alert_date":day,
             "lon":round(lon,6),"lat":round(lat,6),"area_ha":round(area,2),
             "tipo_pressao":ax["tipo"],"estado":ax["estado"],"municipio":None,
             "overlap_ti":ti,"overlap_uc":uc,"risk_score":round(risk,3),
             "nivel_risco":_nivel(risk),"biome":"Amazônia",
-            "hash_integridade":h,"fonte":"sandbox/synthetic",
+            "hash_integridade":h,"fonte":SANDBOX_SOURCE,
+            "metodo_overlap":OVERLAP_METHOD,
         })
     logger.info(f"Gerados {n} alertas sintéticos")
     return alerts
 
-async def _fetch_deter(days_back=7) -> List[Dict]:
-    cutoff = (datetime.now()-timedelta(days=days_back)).strftime("%Y-%m-%d")
-    url    = f"{config.api.inpe_base_url}/geoserver/deter-amz/ows"
-    params = {"service":"WFS","version":"1.0.0","request":"GetFeature",
-              "typeName":config.api.deter_layer,"outputFormat":"application/json",
-              "CQL_FILTER":f"view_date >= '{cutoff}'","maxFeatures":10000}
-    async with aiohttp.ClientSession() as sess:
-        async with sess.get(url, params=params,
-                            timeout=aiohttp.ClientTimeout(total=config.api.request_timeout)) as resp:
-            if resp.status != 200: return []
-            data = await resp.json(content_type=None)
+def alert_dataset_hash(alerts):
+    records = sorted(
+        json.dumps(alert, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False, default=str)
+        for alert in alerts
+    )
+    return hashlib.sha256("\n".join(records).encode("utf-8")).hexdigest()
+
+
+def _value(properties, keys, default=None):
+    for key in keys:
+        value = properties.get(key)
+        if value is not None and value != "":
+            return value
+    return default
+
+
+def _area_ha(properties, geometry):
+    hectares = _value(properties, ("area_ha", "areaha"))
+    if hectares is not None:
+        area = float(hectares)
+    else:
+        square_km = _value(properties, ("areakm", "areakm2", "area_km2"))
+        if square_km is not None:
+            area = float(square_km) * 100
+        elif geometry.geom_type == "Point":
+            area = 0.0
+        else:
+            parts = geometry.geoms if geometry.geom_type == "MultiPolygon" else (geometry,)
+            area = sum(abs(AREA_GEOD.geometry_area_perimeter(orient(part))[0]) for part in parts) / 10_000
+    if not math.isfinite(area) or area < 0:
+        raise ValueError("Área inválida")
+    return area
+
+
+def _alert_date(properties, source):
+    value = str(_value(properties, ("view_date", "date", "year"), ""))
+    if source == PRODES_SOURCE and len(value) == 4:
+        return str(date(int(value), 1, 1).year)
+    return date.fromisoformat(value[:10]).isoformat()
+
+
+def _overlap(geometry, areas):
+    for area in areas:
+        bounds = box(*area["bbox"])
+        if geometry.geom_type == "Point":
+            if bounds.covers(geometry):
+                return area["nome"]
+        elif geometry.intersection(bounds).area > 0:
+            return area["nome"]
+    return None
+
+
+def parse_geojson_features(features, source):
     alerts = []
-    for feat in data.get("features", []):
-        props = feat.get("properties", {})
-        geom  = feat.get("geometry", {})
-        coords = geom.get("coordinates", [])
-        if coords and geom.get("type") == "MultiPolygon":
-            flat = [c for ring in coords[0] for c in ring[0]]
-        elif coords and geom.get("type") == "Polygon":
-            flat = coords[0]
-        else: flat = []
-        lon = float(np.mean([p[0] for p in flat])) if flat else 0.0
-        lat = float(np.mean([p[1] for p in flat])) if flat else 0.0
-        area  = float(props.get("area_ha", props.get("areakm", 0)) or 0)
-        date  = str(props.get("view_date", ""))[:10]
-        month = int(date[5:7]) if len(date) >= 7 else 6
-        ti    = _check_ti(lon, lat)
-        uc    = _check_uc(lon, lat)
-        risk  = _risk(area, ti, uc, str(props.get("classname","")), month, np.random.default_rng())
-        rec   = f"{lon:.6f}|{lat:.6f}|{date}|{area:.2f}"
-        h     = hashlib.sha256(rec.encode()).hexdigest()[:16]
-        alerts.append({
-            "id":str(props.get("gid", f"DETER-{len(alerts):06d}")),
-            "alert_date":date,"lon":round(lon,6),"lat":round(lat,6),
-            "area_ha":round(area,2),"tipo_pressao":str(props.get("classname","")),
-            "estado":str(props.get("state","")),"municipio":str(props.get("municipality","")),
-            "overlap_ti":ti,"overlap_uc":uc,"risk_score":round(risk,3),
-            "nivel_risco":_nivel(risk),"biome":"Amazônia",
-            "hash_integridade":h,"fonte":"DETER-AMZ/INPE",
-        })
-    logger.info(f"DETER: {len(alerts)} alertas")
+    skipped = 0
+    for feature in features:
+        try:
+            properties = feature["properties"]
+            geometry = shape(feature["geometry"])
+            if (
+                geometry.geom_type not in ("Polygon", "MultiPolygon", "Point")
+                or geometry.is_empty
+            ):
+                raise ValueError("Geometria inválida")
+            min_lon, min_lat, max_lon, max_lat = geometry.bounds
+            if not (-180 <= min_lon <= max_lon <= 180 and -90 <= min_lat <= max_lat <= 90):
+                raise ValueError("Geometria fora de WGS84")
+            repaired = not geometry.is_valid
+            if repaired:
+                geometry = make_valid(geometry)
+                if geometry.geom_type == "GeometryCollection":
+                    geometry = union_all([
+                        part for part in geometry.geoms if part.geom_type in ("Polygon", "MultiPolygon")
+                    ])
+                if geometry.geom_type not in ("Polygon", "MultiPolygon") or geometry.is_empty:
+                    raise ValueError("Geometria sem superfície reparável")
+
+            center = geometry.centroid
+            area = _area_ha(properties, geometry)
+            when = _alert_date(properties, source)
+            ti = _overlap(geometry, TERRAS_INDIGENAS)
+            uc = _overlap(geometry, UCS)
+            kind = str(_value(properties, ("classname", "class_name", "tipo"), ""))
+            month = int(when[5:7]) if len(when) == 10 else None
+            risk = _risk(area, ti, uc, kind, month)
+            record = {
+                "alert_date": when,
+                "lon": round(center.x, 6),
+                "lat": round(center.y, 6),
+                "area_ha": round(area, 2),
+                "tipo_pressao": kind,
+                "estado": str(_value(properties, ("state", "uf", "estado"), "")),
+                "municipio": str(_value(properties, ("municipality", "municipio"), "")),
+                "overlap_ti": ti,
+                "overlap_uc": uc,
+                "risk_score": round(risk, 3),
+                "nivel_risco": _nivel(risk),
+                "biome": "Amazônia",
+                "fonte": source,
+                "metodo_overlap": OVERLAP_METHOD,
+                "geometria_reparada": repaired,
+            }
+            source_id = _value(properties, ("gid", "fid", "id"), feature.get("id"))
+            geometry_hash = hashlib.sha256(geometry.normalize().wkb).hexdigest()
+            record["id"] = str(source_id) if source_id is not None else (
+                f"{source}-{geometry_hash[:16]}-{when}"
+            )
+            record["hash_integridade"] = alert_dataset_hash(
+                [{**record, "geometria_sha256": geometry_hash}]
+            )
+            alerts.append(record)
+        except (AttributeError, GEOSException, KeyError, OverflowError, TypeError, ValueError):
+            skipped += 1
+
+    if skipped:
+        logger.warning("%s: %d feições inválidas descartadas", source, skipped)
+    if skipped and not alerts:
+        raise IngestionUnavailable(f"{source} retornou apenas registros inválidos.")
     return alerts
+
+
+def feature_collection(data):
+    if not isinstance(data, dict) or not isinstance(data.get("features"), list):
+        raise IngestionUnavailable("Resposta do TerraBrasilis sem coleção GeoJSON válida.")
+    return data["features"]
+
+
+def wfs_result_truncated(data, returned, limit):
+    counts = (str(data.get(field, "")).strip() for field in ("numberMatched", "totalFeatures"))
+    return returned >= limit or any(
+        count.isascii() and count.isdecimal() and int(count) > returned for count in counts
+    )
+
+
+def deter_url():
+    return f"{config.api.inpe_base_url}/geoserver/deter-amz/ows"
+
+
+async def _deter_window(session, start, end):
+    params = {
+        "service": "WFS",
+        "version": "1.0.0",
+        "request": "GetFeature",
+        "typeName": config.api.deter_layer,
+        "outputFormat": "application/json",
+        "CQL_FILTER": f"view_date >= '{start}' AND view_date <= '{end}'",
+        "maxFeatures": DETER_FEATURE_LIMIT,
+        "srsName": "EPSG:4326",
+    }
+    async with session.get(deter_url(), params=params) as response:
+        if response.status != 200:
+            raise IngestionUnavailable(f"TerraBrasilis respondeu HTTP {response.status}.")
+        data = await response.json(content_type=None)
+    features = feature_collection(data)
+    if not wfs_result_truncated(data, len(features), DETER_FEATURE_LIMIT):
+        return features
+    if start == end:
+        raise IngestionUnavailable(f"TerraBrasilis retornou uma resposta incompleta para {start}.")
+    middle = start + (end - start) // 2
+    first = await _deter_window(session, start, middle)
+    second = await _deter_window(session, middle + timedelta(days=1), end)
+    return first + second
+
+
+async def _fetch_deter(days_back=7) -> List[Dict]:
+    if not HAS_AIOHTTP:
+        raise IngestionUnavailable("Instale aiohttp para consultar o TerraBrasilis.")
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days_back)
+    try:
+        timeout = aiohttp.ClientTimeout(total=config.api.request_timeout)
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+            features = await _deter_window(session, start, end)
+    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+        raise IngestionUnavailable("Não foi possível consultar o DETER no TerraBrasilis.") from exc
+    alerts = parse_geojson_features(features, DETER_SOURCE)
+    logger.info("DETER: %d alertas", len(alerts))
+    return alerts
+
 
 def ingest(days_back=7, sandbox=False, persist=True, n_sandbox=500) -> List[Dict]:
-    if sandbox or not HAS_AIOHTTP:
-        alerts = generate_sandbox_alerts(n=n_sandbox)
+    if sandbox:
+        end = datetime.now(timezone.utc).date()
+        start = end - timedelta(days=days_back)
+        alerts = generate_sandbox_alerts(n=n_sandbox, date_range=(start, end))
     else:
-        try:
-            alerts = asyncio.run(_fetch_deter(days_back=days_back))
-            if not alerts:
-                logger.warning("DETER: 0 alertas — fallback sandbox")
-                alerts = generate_sandbox_alerts(n=n_sandbox)
-        except Exception as e:
-            logger.error(f"DETER falhou: {e} — sandbox")
-            alerts = generate_sandbox_alerts(n=n_sandbox)
+        alerts = asyncio.run(_fetch_deter(days_back=days_back))
 
     if persist and alerts:
-        data_hash = hashlib.sha256(
-            json.dumps(sorted([a["id"] for a in alerts])).encode()
-        ).hexdigest()
-        prov_id = db.insert_provenance(
-            source="DETER-AMZ" if not sandbox else "sandbox",
-            endpoint=config.api.inpe_base_url,
-            data_hash=data_hash,
-            metadata={"n":len(alerts),"days_back":days_back,"ts":datetime.utcnow().isoformat()}
+        db.save_ingestion(
+            alerts,
+            source=SANDBOX_SOURCE if sandbox else DETER_SOURCE,
+            endpoint=None if sandbox else deter_url(),
+            data_hash=alert_dataset_hash(alerts),
+            metadata={
+                "n": len(alerts),
+                "days_back": days_back,
+                "metodo_overlap": OVERLAP_METHOD,
+                "geometrias_reparadas": sum(alert.get("geometria_reparada", False) for alert in alerts),
+            },
+            sandbox=sandbox,
         )
-        db.bulk_insert_alerts(alerts, provenance_id=prov_id)
     return alerts
+
 
 if __name__ == "__main__":
     alerts = ingest(sandbox=True, persist=True)
