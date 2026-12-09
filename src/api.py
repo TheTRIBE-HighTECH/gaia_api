@@ -2,7 +2,7 @@
 import hmac
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,7 +21,7 @@ except ImportError:
 
 from config.settings import ENV, IS_GCP, logger
 from database import db
-from ingestion import IngestionUnavailable, ingest
+from ingestion import DETER_SOURCE, IngestionUnavailable, ingest
 from analysis import analyze, build_wwf_report
 
 # ─────────────────────────────────────────────────────────────────────
@@ -139,7 +139,7 @@ footer{padding:28px 0;display:flex;justify-content:space-between;align-items:cen
 <div class="hero">
   <p class="hero-text">
     Alertas de monitoramento ambiental, triagem e registros de fiscalização de campo.<br>
-    Consulte os <a href="/docs">endpoints da API</a> ou abra o <a href="/field">aplicativo de campo</a>.
+    Consulte os <a href="/docs">endpoints da API</a> ou abra o <a href="/dashboard">painel DETER</a> e o <a href="/field">aplicativo de campo</a>.
   </p>
 </div>
 
@@ -493,13 +493,21 @@ if HAS_FASTAPI:
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     def dashboard():
-        import os as _os
-        dash_path = _os.path.join(_os.path.dirname(__file__), "gaia_dashboard.html")
-        if _os.path.exists(dash_path):
-            with open(dash_path) as f:
-                return f.read()
-        return "<h1>Dashboard não encontrado</h1>"
+        return FileResponse(Path(__file__).with_name("deter_dashboard.html"), media_type="text/html")
 
+    @app.get("/dashboard/demo", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard_demo():
+        return FileResponse(Path(__file__).with_name("gaia_dashboard.html"), media_type="text/html")
+
+    @app.get("/api/dashboard/data")
+    def dashboard_data(request: Request, days: int = Query(30, ge=1, le=365)):
+        end = datetime.now(timezone.utc).date()
+        start = (end - timedelta(days=days - 1)).isoformat()
+        data = request.app.state.db.get_dashboard_alerts(DETER_SOURCE, start, end.isoformat())
+        return JSONResponse(
+            {**data, "source": DETER_SOURCE, "period": {"start": start, "end": end.isoformat()}},
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/summary")
     def summary(request: Request, days: int = Query(30, ge=1, le=365), sandbox: bool = False):

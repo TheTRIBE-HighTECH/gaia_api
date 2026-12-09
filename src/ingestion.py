@@ -14,6 +14,7 @@ from shapely import box, make_valid, union_all
 from shapely.errors import GEOSException
 from shapely.geometry import shape
 from shapely.geometry.polygon import orient
+from sqlalchemy.exc import SQLAlchemyError
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -327,27 +328,40 @@ async def _fetch_deter(days_back=7) -> List[Dict]:
 
 
 def ingest(days_back=7, sandbox=False, persist=True, n_sandbox=500) -> List[Dict]:
-    if sandbox:
-        end = datetime.now(timezone.utc).date()
-        start = end - timedelta(days=days_back)
-        alerts = generate_sandbox_alerts(n=n_sandbox, date_range=(start, end))
-    else:
-        alerts = asyncio.run(_fetch_deter(days_back=days_back))
+    tracked = persist and not sandbox
+    started_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    try:
+        if sandbox:
+            end = datetime.now(timezone.utc).date()
+            start = end - timedelta(days=days_back)
+            alerts = generate_sandbox_alerts(n=n_sandbox, date_range=(start, end))
+        else:
+            alerts = asyncio.run(_fetch_deter(days_back=days_back))
 
-    if persist and alerts:
-        db.save_ingestion(
-            alerts,
-            source=SANDBOX_SOURCE if sandbox else DETER_SOURCE,
-            endpoint=None if sandbox else deter_url(),
-            data_hash=alert_dataset_hash(alerts),
-            metadata={
-                "n": len(alerts),
-                "days_back": days_back,
-                "metodo_overlap": OVERLAP_METHOD,
-                "geometrias_reparadas": sum(alert.get("geometria_reparada", False) for alert in alerts),
-            },
-            sandbox=sandbox,
-        )
+        if persist and alerts:
+            db.save_ingestion(
+                alerts,
+                source=SANDBOX_SOURCE if sandbox else DETER_SOURCE,
+                endpoint=None if sandbox else deter_url(),
+                data_hash=alert_dataset_hash(alerts),
+                metadata={
+                    "n": len(alerts),
+                    "days_back": days_back,
+                    "metodo_overlap": OVERLAP_METHOD,
+                    "geometrias_reparadas": sum(alert.get("geometria_reparada", False) for alert in alerts),
+                },
+                sandbox=sandbox,
+            )
+    except (IngestionUnavailable, SQLAlchemyError):
+        if tracked:
+            try:
+                db.record_ingestion_status(DETER_SOURCE, started_at, "failed")
+            except SQLAlchemyError as exc:
+                logger.warning("Estado da ingestão indisponível (%s)", type(exc).__name__)
+        raise
+    if tracked:
+        finished_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        db.record_ingestion_status(DETER_SOURCE, started_at, "completed", finished_at)
     return alerts
 
 

@@ -145,3 +145,41 @@ def test_field_round_trip_checks_bytes_links_and_idempotency(client):
     downloaded = client.get("/api/field/auto/auto-1", headers=HEADERS).json()
     assert downloaded["payload"] == signed["payload"]
     assert downloaded["hash"] == signed["hash"]
+
+
+def test_dashboard_keeps_deter_records_and_reports_failed_refresh(client, monkeypatch):
+    import ingestion
+
+    assert 'Alertas DETER' in client.get('/dashboard').text
+    assert client.get('/dashboard/demo').status_code == 200
+    empty = client.get('/api/dashboard/data').json()
+    assert empty['total'] == 0 and empty['alerts'] == [] and empty['update'] is None
+
+    fetch = AsyncMock(return_value=[])
+    monkeypatch.setattr(ingestion, '_fetch_deter', fetch)
+    assert client.post('/api/ingest', headers=HEADERS).status_code == 200
+    current = client.get('/api/dashboard/data').json()
+    assert current['total'] == 0
+    assert current['update']['last_success_at']
+
+    feature = {
+        'id': 'deter-observed',
+        'geometry': {'type': 'Point', 'coordinates': [-53, -6]},
+        'properties': {'view_date': date.today().isoformat(), 'area_ha': 6, 'classname': 'DESMATAMENTO'},
+    }
+    observed = ingestion.parse_geojson_features([feature], ingestion.DETER_SOURCE)
+    fetch.return_value = observed
+    assert client.post('/api/ingest', headers=HEADERS).status_code == 200
+    assert client.post('/api/ingest?sandbox=true', headers=HEADERS).status_code == 200
+    loaded = client.get('/api/dashboard/data?days=7').json()
+    assert loaded['total'] == 1 and loaded['source'] == ingestion.DETER_SOURCE
+    assert [alert['id'] for alert in loaded['alerts']] == ['deter-observed']
+    assert loaded['update']['status'] == 'completed'
+    assert loaded['period']['start'] <= loaded['alerts'][0]['alert_date'] <= loaded['period']['end']
+
+    fetch.side_effect = ingestion.IngestionUnavailable('Falha simulada')
+    assert client.post('/api/ingest', headers=HEADERS).status_code == 503
+    after_failure = client.get('/api/dashboard/data?days=7').json()
+    assert after_failure['update']['status'] == 'failed'
+    assert after_failure['update']['last_success_at'] == loaded['update']['last_success_at']
+    assert after_failure['alerts'] == loaded['alerts']

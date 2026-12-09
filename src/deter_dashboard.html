@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alertas DETER · GAIA</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #15332a; background: #f3f7f5; }
+  body { margin: 0; }
+  main { max-width: 70rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  nav { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+  a { color: #146047; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); margin-bottom: .25rem; }
+  h2 { margin: 0 0 .75rem; }
+  section { margin: 1.25rem 0; padding: 1rem; background: white; border: 1px solid #d4e1dc; border-radius: .65rem; }
+  form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+  button, select { font: inherit; padding: .4rem .65rem; }
+  button { background: #146047; border: 1px solid #146047; border-radius: .3rem; color: white; cursor: pointer; }
+  button:disabled { opacity: .65; cursor: progress; }
+  #status[data-error="true"] { color: #9b2c20; font-weight: 600; }
+  #map { height: clamp(16rem, 45vh, 28rem); margin-top: 1rem; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .55rem; border-bottom: 1px solid #e0ebe6; }
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="Navegação"><a href="/">GAIA</a><a href="/field">Campo</a><a href="/dashboard/demo">Painel de demonstração</a></nav>
+  <h1>Alertas DETER</h1>
+  <p id="source">Fonte: INPE · TerraBrasilis</p>
+  <section aria-label="Consulta">
+    <form id="filters">
+      <label for="days">Período</label>
+      <select id="days"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select>
+      <button id="reload">Recarregar painel</button>
+    </form>
+    <p id="period"></p>
+    <p id="freshness"></p>
+    <p id="status" role="status">Carregando alertas.</p>
+  </section>
+  <section>
+    <h2 id="total">Alertas no período</h2>
+    <p id="visible"></p>
+    <div id="map" aria-label="Mapa dos alertas exibidos" hidden></div>
+    <div class="table-scroll" id="results" hidden>
+      <table aria-label="Alertas DETER">
+        <thead><tr><th>Data</th><th>Localidade</th><th>Classe</th><th>Área (ha)</th><th>Risco</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const element = id => document.getElementById(id);
+  const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+  const day = value => value.split('-').reverse().join('/');
+  let map, markers, displayedDays;
+
+  function drawMap(alerts) {
+    if (!window.L) return;
+    const points = alerts.filter(a => Number.isFinite(a.lat) && Number.isFinite(a.lon)
+      && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180);
+    element('map').hidden = !points.length;
+    if (!points.length) { markers?.clearLayers(); return; }
+    if (!map) {
+      map = L.map('map');
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors', maxZoom: 19
+      }).addTo(map);
+      markers = L.featureGroup().addTo(map);
+    }
+    markers.clearLayers();
+    for (const alert of points) {
+      const label = document.createElement('span');
+      label.textContent = [alert.id, day(alert.alert_date), alert.municipio || alert.estado].filter(Boolean).join(' · ');
+      L.circleMarker([alert.lat, alert.lon], { radius: 5, color: '#146047' }).bindPopup(label).addTo(markers);
+    }
+    map.invalidateSize();
+    map.fitBounds(markers.getBounds(), { maxZoom: 10, padding: [24, 24] });
+  }
+
+  async function load() {
+    const days = element('days').value;
+    const status = element('status');
+    const button = element('reload');
+    button.disabled = true;
+    element('days').disabled = true;
+    status.dataset.error = 'false';
+    status.textContent = 'Carregando alertas.';
+    try {
+      const response = await fetch('/api/dashboard/data?days=' + encodeURIComponent(days), { cache: 'no-store' });
+      if (!response.ok) throw new Error('Consulta indisponível');
+      const data = await response.json();
+      element('source').textContent = 'Fonte: ' + data.source;
+      element('period').textContent = day(data.period.start) + ' a ' + day(data.period.end) + ' (UTC)';
+      element('freshness').textContent = data.update?.last_success_at
+        ? 'Última ingestão concluída: ' + new Date(data.update.last_success_at).toLocaleString('pt-BR')
+        : 'Sem horário registrado de ingestão.';
+      element('total').textContent = number.format(data.total) + (data.total === 1 ? ' alerta' : ' alertas');
+      element('visible').textContent = data.alerts.length < data.total
+        ? 'Exibindo os ' + number.format(data.alerts.length) + ' alertas mais recentes.' : '';
+      element('rows').replaceChildren(...data.alerts.map(alert => {
+        const row = document.createElement('tr');
+        for (const value of [
+          day(alert.alert_date), [alert.municipio, alert.estado].filter(Boolean).join(' · '),
+          alert.tipo_pressao, number.format(alert.area_ha), alert.nivel_risco
+        ]) {
+          const cell = document.createElement('td');
+          cell.textContent = value || '—';
+          row.append(cell);
+        }
+        return row;
+      }));
+      element('results').hidden = data.alerts.length === 0;
+      drawMap(data.alerts);
+      displayedDays = days;
+      const failed = data.update?.status === 'failed';
+      status.dataset.error = String(failed);
+      status.textContent = failed
+        ? 'A última tentativa de ingestão falhou. O painel mostra os dados já gravados.'
+        : data.total ? 'Alertas consultados.' : 'Nenhum alerta DETER gravado neste período.';
+    } catch {
+      if (displayedDays) element('days').value = displayedDays;
+      status.dataset.error = 'true';
+      status.textContent = displayedDays
+        ? 'Falha ao recarregar. Os dados da última consulta continuam visíveis.'
+        : 'Falha ao carregar os alertas. Tente recarregar o painel.';
+    } finally {
+      button.disabled = false;
+      element('days').disabled = false;
+    }
+  }
+  element('filters').addEventListener('submit', event => { event.preventDefault(); load(); });
+  element('days').addEventListener('change', load);
+  setInterval(() => {
+    if (!document.hidden && !element('reload').disabled) load();
+  }, 60_000);
+  load();
+});
+</script>
+</body>
+</html>

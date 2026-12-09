@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS deforestation_alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_date ON deforestation_alerts(alert_date);
 CREATE INDEX IF NOT EXISTS idx_alerts_risk ON deforestation_alerts(risk_score DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_ti ON deforestation_alerts(overlap_ti);
+CREATE TABLE IF NOT EXISTS ingestion_status (
+    source TEXT PRIMARY KEY,
+    attempted_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    last_success_at TEXT
+);
 CREATE TABLE IF NOT EXISTS fractal_metrics (
     id          {primary_key},
     series_name TEXT NOT NULL,
@@ -322,6 +328,41 @@ class DatabaseManager:
                FROM deforestation_alerts WHERE is_sandbox = :sandbox AND alert_date >= :cutoff""",
             {"cutoff": _cutoff(days), "sandbox": sandbox},
         )[0]
+
+    def record_ingestion_status(self, source, started_at, status, last_success_at=None):
+        self.execute(
+            """INSERT INTO ingestion_status (source, attempted_at, status, last_success_at)
+               VALUES (:source, :started_at, :status, :last_success_at)
+               ON CONFLICT (source) DO UPDATE SET
+                   attempted_at = CASE WHEN excluded.attempted_at >= ingestion_status.attempted_at
+                       THEN excluded.attempted_at ELSE ingestion_status.attempted_at END,
+                   status = CASE WHEN excluded.attempted_at >= ingestion_status.attempted_at
+                       THEN excluded.status ELSE ingestion_status.status END,
+                   last_success_at = CASE WHEN excluded.last_success_at IS NOT NULL AND
+                       (ingestion_status.last_success_at IS NULL OR
+                        excluded.last_success_at > ingestion_status.last_success_at)
+                       THEN excluded.last_success_at ELSE ingestion_status.last_success_at END""",
+            dict(source=source, started_at=started_at, status=status, last_success_at=last_success_at),
+        )
+
+    def get_dashboard_alerts(self, source, start, end, limit=200):
+        with self.transaction() as conn:
+            alerts = conn.execute(text("""
+                SELECT id, alert_date, municipio, estado, tipo_pressao, area_ha,
+                       lat, lon, nivel_risco, COUNT(*) OVER () AS total
+                FROM deforestation_alerts
+                WHERE is_sandbox = FALSE AND fonte = :source AND alert_date BETWEEN :start AND :end
+                ORDER BY alert_date DESC, id
+                LIMIT :limit
+            """), dict(source=source, start=start, end=end, limit=limit)).mappings().all()
+            update = conn.execute(text("""
+                SELECT attempted_at, status, last_success_at FROM ingestion_status WHERE source = :source
+            """), {"source": source}).mappings().one_or_none()
+        return {
+            "total": alerts[0]["total"] if alerts else 0,
+            "alerts": [{k: v for k, v in alert.items() if k != "total"} for alert in alerts],
+            "update": dict(update) if update is not None else None,
+        }
 
     def get_top_alerts(self, n=20, nivel="CRÍTICO", *, sandbox=False) -> list[dict]:
         return self.execute(

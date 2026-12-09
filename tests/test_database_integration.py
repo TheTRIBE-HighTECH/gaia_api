@@ -170,3 +170,17 @@ def test_existing_schema_keeps_historical_rows(database):
     assert database.execute("SELECT custom_data FROM field_autos_legacy") == [{"custom_data": "preservado"}]
     assert [row["id"] for row in database.get_alerts_for_report()] == ["hist-real"]
     assert [row["id"] for row in database.get_alerts_for_report(sandbox=True)] == ["hist-fusion", "hist-sandbox"]
+
+
+def test_deter_dashboard_refresh_status_handles_overlapping_runs(database):
+    source = "DETER-AMZ/INPE"
+    old = "2026-12-08T08:00:00.000000+00:00"
+    recent = "2026-12-08T08:01:00.000000+00:00"
+    finished = "2026-12-08T08:02:00.000000+00:00"
+    database.record_ingestion_status(source, recent, "failed")
+    database.record_ingestion_status(source, old, "completed", finished)
+    data = database.get_dashboard_alerts(source, "2026-12-08", "2026-12-08")
+    assert data == {
+        "total": 0, "alerts": [],
+        "update": {"status": "failed", "attempted_at": recent, "last_success_at": finished},
+    }

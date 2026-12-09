@@ -18,7 +18,7 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8080
 
 Para executar também os testes de OpenTimestamps, instale `requirements-integrations.txt`. Para testar PostgreSQL, defina `GAIA_TEST_POSTGRES_URL` com a conexão de um banco de testes em que o usuário tenha permissão para criar esquemas temporários.
 
-Abra `/docs` para experimentar a API, `/dashboard` para acessar o painel e `/field` para o aplicativo de campo. O navegador precisa de HTTPS ou `localhost` para usar a câmera e o service worker.
+Abra `/docs` para experimentar a API, `/dashboard` para acessar o painel DETER e `/field` para o aplicativo de campo. O navegador precisa de HTTPS ou `localhost` para usar a câmera e o service worker.
 
 Em outro terminal, use o modo `sandbox` para validar a API sem depender do INPE.
 
@@ -66,7 +66,7 @@ Faça backup do banco antes da primeira inicialização. A migração preserva o
 
 As consultas regionais `/api/gaia` informam a disponibilidade de DETER e FIRMS separadamente. O DETER usa a área geodésica do polígono quando a fonte deixa de fornecer uma área total. O FIRMS fornece pontos de calor. A análise Sentinel-2 real compara a vegetação com cenas históricas válidas. Os quatro detectores temáticos de satélite operam no sandbox.
 
-O campo `sandbox` identifica simulações. O dashboard e a análise política apresentam dados de demonstração. A análise real de beneficiários depende de uma fonte verificável de vinculação entre imóveis e titulares. A análise de IA em modo real usa alertas DETER já persistidos e informa quais outras camadas estão indisponíveis. A hidrologia calcula métricas da vazão observada quando a fonte responde e sinaliza quando falta uma série de desmatamento da bacia. Classificações heurísticas e cruzamentos geográficos aproximados servem à triagem.
+O campo `sandbox` identifica simulações. O painel `/dashboard` lista alertas DETER já persistidos, separados por período, e mostra o resultado da última atualização. O painel `/dashboard/demo` e a análise política apresentam dados de demonstração. A análise real de beneficiários depende de uma fonte verificável de vinculação entre imóveis e titulares. A análise de IA em modo real usa alertas DETER já persistidos e informa quais outras camadas estão indisponíveis. A hidrologia calcula métricas da vazão observada quando a fonte responde e sinaliza quando falta uma série de desmatamento da bacia. Classificações heurísticas e cruzamentos geográficos aproximados servem à triagem.
 
 Bancos auxiliares e caches de integrações com caminho em `/tmp` são locais à instância do Cloud Run. Para reter registros de ancoragem entre reinicializações, configure `CUSTODY_DB` em um volume persistente que suporte SQLite.
 
