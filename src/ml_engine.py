@@ -97,6 +97,7 @@ import struct
 import logging
 from contextlib import closing
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple, Union
 from dataclasses import dataclass, field, asdict
@@ -182,6 +183,8 @@ CLASS_NAMES = {
 # Índices das bandas Sentinel-2 L2A
 BAND_NAMES = ["B02", "B03", "B04", "B08", "B11", "B12"]
 BAND_IDX   = {b: i for i, b in enumerate(BAND_NAMES)}
+EARTH_ASSET_KEYS = dict(zip([*BAND_NAMES, "SCL"],
+                            ["blue", "green", "red", "nir", "swir16", "swir22", "scl"]))
 
 # Normalização por banda (média e desvio padrão da Amazônia — calibrar com dados reais)
 BAND_MEAN = np.array([485.0, 743.0, 652.0, 2530.0, 1680.0, 1120.0], dtype=np.float32)
@@ -952,14 +955,13 @@ def buscar_cenas_sentinel2(
     data_ini: str = None,
     data_fim: str = None,
     max_nuvem: float = 15.0,
-    endpoint: str = "planetary_computer",
+    endpoint: str = "aws_element84",
 ) -> List[Dict]:
     """
     Busca cenas Sentinel-2 via STAC.
 
-    Microsoft Planetary Computer: sem autenticação para catálogo,
-    assinar URLs para download.
-    Funciona no Cloud Shell. Sandbox bloqueia *.microsoft.com.
+    Usa COGs públicos do Earth Search por padrão. A opção Microsoft
+    Planetary Computer assina os ativos antes de ler.
 
     Exemplo:
       cenas = buscar_cenas_sentinel2(-6.0, -53.0, raio_km=50,
@@ -985,20 +987,38 @@ def buscar_cenas_sentinel2(
             bbox=bbox,
             datetime=f"{data_ini}/{data_fim}",
             query={"eo:cloud_cover": {"lt": max_nuvem}},
-            sortby="-datetime",
+            sortby="-properties.datetime",
             max_items=12,
         ).items()
 
         cenas = []
         for item in items:
+            keys = EARTH_ASSET_KEYS if endpoint == "aws_element84" else {
+                band: band for band in (*BAND_NAMES, "SCL")
+            }
+            assets = {band: item.assets[key] for band, key in keys.items() if key in item.assets}
+            if not all(band in assets for band in (*BAND_NAMES, "SCL")):
+                continue
+            calibration = {}
+            if endpoint == "aws_element84":
+                try:
+                    for band in BAND_NAMES:
+                        metadata = assets[band].extra_fields["raster:bands"][0]
+                        scale = float(metadata["scale"])
+                        offset = float(metadata.get("offset", 0))
+                        if not math.isfinite(scale) or scale <= 0 or not math.isfinite(offset):
+                            raise ValueError("Calibração inválida")
+                        calibration[band] = (scale * 10000, offset * 10000)
+                except (ValueError, TypeError, KeyError, IndexError):
+                    continue
             cenas.append({
-                "id":       item.id,
-                "data":     item.datetime.strftime("%Y-%m-%d"),
-                "nuvem":    item.properties.get("eo:cloud_cover", 100),
-                "tile":     item.properties.get("s2:mgrs_tile", ""),
+                "id": item.id,
+                "data": item.datetime.strftime("%Y-%m-%d"),
+                "nuvem": item.properties.get("eo:cloud_cover", 100),
+                "tile": item.properties.get("s2:mgrs_tile", ""),
                 "endpoint": endpoint,
-                "assets":   {k: v.href for k, v in item.assets.items()
-                             if k in ["B02","B03","B04","B08","B11","B12","SCL"]},
+                "assets": {band: asset.href for band, asset in assets.items()},
+                "calibration": calibration,
             })
 
         logger.info(f"  {len(cenas)} cenas encontradas")
@@ -1027,6 +1047,7 @@ def carregar_patch_real(
         raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
 
     from rasterio.warp import Resampling, reproject
+    from raster_access import open_raster
 
     if not -85 <= lat <= 85 or not -180 <= lon <= 180 or raio_km <= 0:
         raise ValueError("Área de análise Sentinel-2 inválida.")
@@ -1050,7 +1071,7 @@ def carregar_patch_real(
 
     def ler_banda(url, resampling):
         destino = np.full((PATCH_SIZE, PATCH_SIZE), np.nan, dtype=np.float32)
-        with rasterio.open(url) as src:
+        with open_raster(rasterio, url) as src:
             reproject(
                 source=rasterio.band(src, 1),
                 destination=destino,
@@ -1062,12 +1083,18 @@ def carregar_patch_real(
         return destino
 
     try:
-        bandas = np.stack([ler_banda(assets[banda], Resampling.bilinear) for banda in BAND_NAMES])
+        def calibrate(band):
+            array = ler_banda(assets[band], Resampling.bilinear)
+            scale, offset = cena.get("calibration", {}).get(band, (1, 0))
+            return np.maximum(array * scale + offset, 0)
+
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            bandas = np.stack(list(executor.map(calibrate, BAND_NAMES)))
         mascara = ~np.isfinite(bandas).all(axis=0)
         if "SCL" in assets:
             scl = ler_banda(assets["SCL"], Resampling.nearest)
             mascara |= ~np.isfinite(scl) | np.isin(scl, [0, 1, 3, 7, 8, 9, 10, 11])
-    except (OSError, ValueError, KeyError, rasterio.errors.RasterioError) as exc:
+    except (ImportError, OSError, ValueError, KeyError, rasterio.errors.RasterioError) as exc:
         logger.warning("Cena Sentinel-2 %s não pôde ser lida (%s).", cena["id"], type(exc).__name__)
         return None
     if mascara.all():

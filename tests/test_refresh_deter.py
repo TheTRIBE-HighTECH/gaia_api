@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from sqlalchemy.engine import make_url
 
 from config import settings
@@ -31,3 +33,20 @@ def test_cloud_run_job_uses_cloud_sql_socket_without_k_service(monkeypatch):
     db = settings.DBConfig(backend="auto", database_url="", cloud_sql_conn="project:region:instance")
     assert db.use_postgres
     assert make_url(db.postgres_url).query["host"] == "/cloudsql/project:region:instance"
+
+
+def test_interval_worker_retries_failures_before_normal_interval(monkeypatch):
+    results = iter((1, 0))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(refresh_deter, "refresh", lambda _days: next(results))
+    monkeypatch.setattr(refresh_deter.time, "sleep", sleep)
+
+    with pytest.raises(KeyboardInterrupt):
+        refresh_deter.main(["--interval-minutes", "1440"])
+    assert waits == [15 * 60, 1440 * 60]

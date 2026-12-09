@@ -11,7 +11,7 @@
 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/docs/concepts/sas/) | Consulta STAC pública. A leitura de blobs Sentinel-2 usa SAS temporário obtido via SDK `planetary-computer`. O fluxo normal dispensa chave Microsoft no catálogo. |
 | [Google Earth Engine](https://developers.google.com/earth-engine/guides/auth) | Exige projeto Google Cloud registrado no Earth Engine, API habilitada e identidade com acesso. O conector legado aceita ADC ou `GEE_SERVICE_ACCOUNT_EMAIL` e `GEE_SERVICE_ACCOUNT_KEY` (caminho do JSON). GEE, Amazônia‑1, Landsat e MODIS ficaram sem validação de coleção, bandas e permissões de ponta a ponta. O fluxo regional operacional consulta DETER e FIRMS. |
 
-Em 9 de dezembro de 2026 consultei os catálogos Earth Search, CDSE e Planetary Computer. Uma busca Earth Search retornou cena Sentinel-2 com as três bandas esperadas. Uma solicitação Range ao COG vermelho retornou HTTP 206. O próprio conector GAIA também interpretou cenas reais. A leitura COG pelo GDAL encontrou uma cadeia TLS não reconhecida neste ambiente de teste. Os cálculos raster foram validados com arquivos locais, e a leitura remota via GDAL precisa ser validada no ambiente de destino. Envio FIRMS com MAP_KEY, download CDSE e inferência completa Planetary Computer ficaram sem validação ao vivo.
+Em 9 de dezembro de 2026 consultei os catálogos Earth Search, CDSE e Planetary Computer. Uma busca Earth Search retornou cena Sentinel-2 com as três bandas esperadas. Uma solicitação Range ao COG vermelho retornou HTTP 206. O próprio conector GAIA também interpretou cenas reais. A leitura agora usa intervalos HTTPS com fsspec, que respeita as configurações de rede do ambiente. Validei uma comparação de NDVI com uma cena de Rondônia e quatro referências históricas, com 80,2% de cobertura comparável na área de teste. O motor espectral também leu seis bandas reais do Earth Search e executou em modo threshold. O modo com pesos treinados requer o perfil ML e um checkpoint validado. Envio FIRMS com MAP_KEY, download CDSE e inferência completa Planetary Computer ficaram sem validação ao vivo.
 
 ## Aplicação e integrações opcionais
 
@@ -42,7 +42,7 @@ Para uma instalação local, adicione ao crontab do usuário de serviço uma ent
 
 No [Cloud Run](https://cloud.google.com/run/docs/execute/jobs-on-schedule), crie um job com a imagem GAIA e o comando `python`, argumentos `-m,src.refresh_deter,--days-back,7`. Use o mesmo PostgreSQL/Cloud SQL da API e injete a senha pelo Secret Manager. Configure Cloud Scheduler com cron `0 6 * * *`, fuso `America/Sao_Paulo`, e POST com token OAuth da conta do agendador para `https://run.googleapis.com/v2/projects/PROJECT_ID/locations/REGION/jobs/JOB_NAME:run`. A conta precisa de Cloud Run Invoker no job. Monitore o resultado da execução do job no Cloud Run. O aceite do pedido HTTP pelo agendador só confirma o disparo.
 
-FIRMS e Sentinel-2 continuam consultados sob demanda. A tarefa diária não grava amostras sintéticas, nem executa análise raster de regiões sem uma área selecionada.
+FIRMS e Sentinel-2 continuam consultados sob demanda. A tarefa diária grava apenas alertas observados. A análise raster é executada sob demanda para a área selecionada.
 
 ## Avaliação da main 250f059
 
@@ -52,3 +52,5 @@ O commit de 8 de dezembro de 2026, pelo horário de São Paulo, alterou `src/api
 - `/api/report/json`, `/api/fractal` e os dois envios de campo retornaram HTTP 500 na instalação de teste. As rotas de ML não entraram na OpenAPI sem PyTorch. `/api/satellite/analisar` respondeu HTTP 200 no sandbox.
 - A main ainda aponta para `deter-amz:deter_public`, que não consta no catálogo WFS. A alternativa operacional usa `deter-amz:deter_amz`. O dashboard da main mantém séries e limites ilustrativos em código e o CSV versionado é de demonstração.
 - O novo carregamento do dashboard é uma consulta HTTP no navegador. A ingestão da main tem disparo manual, sem configuração versionada de recorrência. A tarefa deste documento foi implementada sobre a branch operacional.
+
+Na verificação posterior, a URL HidroWeb usada pelo conector respondeu HTTP 401 e as duas camadas SICAR/WFS configuradas retornaram erro HTTP. As rotas reais sinalizam indisponibilidade quando a fonte não entrega uma série ou coleção utilizável.

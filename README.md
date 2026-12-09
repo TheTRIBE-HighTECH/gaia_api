@@ -60,9 +60,9 @@ Faça backup do banco antes da primeira inicialização. A migração preserva o
 
 | Arquivo | Recursos | Configuração externa |
 | --- | --- | --- |
-| `requirements-satellite.txt` | Leitura de imagens Sentinel-2 com Rasterio e scikit-image, além do SDK Google Earth Engine | Permita acesso ao catálogo Earth Search e aos arquivos COG das cenas. Informe `NASA_FIRMS_KEY` para habilitar os focos FIRMS nas consultas regionais `/api/gaia`. |
+| `requirements-satellite.txt` | Leitura de imagens Sentinel-2 com Rasterio, fsspec, scikit-image e STAC | Permita acesso ao catálogo Earth Search e aos arquivos COG das cenas. Informe `NASA_FIRMS_KEY` para habilitar os focos FIRMS nas consultas regionais `/api/gaia`. |
 | `requirements-ml.txt` | Dependências de satélite, PyTorch, modelos de segmentação, STAC e Hugging Face | Configure os pesos do modelo para a inferência treinada e permita acesso aos catálogos e aos arquivos das imagens. Use uma instalação PyTorch compatível com a CPU ou a GPU do ambiente. |
-| `requirements-integrations.txt` | SDK da Anthropic, OpenTimestamps e ancoragem Polygon | Configure `ANTHROPIC_API_KEY` para análise assistida. A Polygon depende de `POLYGON_RPC`, `POLYGON_CONTRACT` e `POLYGON_PRIVATE_KEY`, além de acesso à rede e saldo da conta para enviar transações. A verificação de provas OpenTimestamps na GAIA requer `BITCOIN_RPC_URL` de um nó Bitcoin mainnet sincronizado. |
+| `requirements-integrations.txt` | SDKs da Anthropic, OpenTimestamps, Polygon e Earth Engine | Configure `ANTHROPIC_API_KEY` para análise assistida. A Polygon depende de `POLYGON_RPC`, `POLYGON_CONTRACT` e `POLYGON_PRIVATE_KEY`, além de acesso à rede e saldo da conta para enviar transações. A verificação de provas OpenTimestamps na GAIA requer `BITCOIN_RPC_URL` de um nó Bitcoin mainnet sincronizado. |
 
 As consultas regionais `/api/gaia` informam a disponibilidade de DETER e FIRMS separadamente. O DETER usa a área geodésica do polígono quando a fonte deixa de fornecer uma área total. O FIRMS fornece pontos de calor. A análise Sentinel-2 real compara a vegetação com cenas históricas válidas. Os quatro detectores temáticos de satélite operam no sandbox.
 
@@ -109,3 +109,9 @@ gcloud run deploy gaia-api --project "$PROJECT_ID" --region "$REGION" \
 Valide `/ready` com uma identidade que tenha a função **Cloud Run Invoker**. Para operações de escrita e leitura de evidências, envie também a chave da aplicação. Autos e fotos ficam no PostgreSQL configurado para o serviço.
 
 [Fontes, credenciais e atualização automática](docs/fontes-e-credenciais.md)
+
+### API e atualização do DETER no mesmo host
+
+Execute `docker compose up --build`. O Compose inicia a API em `http://127.0.0.1:8080` e uma tarefa separada que compartilha o banco no volume `gaia-data`. A primeira ingestão roda depois que a API fica saudável. Depois, roda a cada 24 horas por padrão (`DETER_INTERVAL_MINUTES`) e refaz tentativas com falha em até 15 minutos. Use uma única instância desse worker por instalação.
+
+Coloque as chaves opcionais em `.env.local`. O Compose instala o perfil Sentinel-2 por padrão, com análise espectral disponível sem pesos de um modelo treinado. `GAIA_REQUIREMENTS=requirements.txt` seleciona a instalação básica. Para avaliar uma data histórica no modo observado, consulte `/api/satellite/analisar?sandbox=false&lat=-6.108&lon=-53.213&raio_km=0.25&data_referencia=2025-07-15`. A disponibilidade de cenas comparáveis e a cobertura sob nuvens variam por área e data.

@@ -1,0 +1,32 @@
+services:
+  api:
+    image: gaia-api:local
+    build:
+      context: .
+      args:
+        GAIA_REQUIREMENTS: ${GAIA_REQUIREMENTS:-requirements-satellite.txt}
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      ENV: local
+      DB_BACKEND: sqlite
+      SQLITE_PATH: /data/envmon.db
+    ports:
+      - "127.0.0.1:${GAIA_PORT:-8080}:8080"
+    volumes:
+      - gaia-data:/data
+  refresh-deter:
+    image: gaia-api:local
+    command: ["python", "-m", "src.refresh_deter", "--days-back", "7", "--interval-minutes", "${DETER_INTERVAL_MINUTES:-1440}"]
+    environment:
+      ENV: local
+    volumes:
+      - gaia-data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  gaia-data:

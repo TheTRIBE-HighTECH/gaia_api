@@ -49,6 +49,7 @@ import time
 import hashlib
 import urllib.request
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
@@ -965,21 +966,25 @@ def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
 def _ler_ndvi_observado(cena, crs, transform, shape) -> np.ndarray | None:
     from rasterio.enums import Resampling
     from rasterio.warp import reproject
+    from raster_access import open_raster
 
-    bands = {}
-    try:
+    def read_band(item):
+        name, (url, scale, offset) = item
+        destination = np.full(shape, np.nan, dtype=np.float32)
         with rasterio.Env(GDAL_HTTP_TIMEOUT="20", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
-            for name, (url, scale, offset) in cena.bandas.items():
-                destination = np.full(shape, np.nan, dtype=np.float32)
-                with rasterio.open(url) as source:
-                    reproject(
-                        source=rasterio.band(source, 1), destination=destination,
-                        src_nodata=source.nodata if source.nodata is not None else 0,
-                        dst_crs=crs, dst_transform=transform, dst_nodata=np.nan,
-                        resampling=Resampling.nearest if name == "scl" else Resampling.bilinear,
-                    )
-                bands[name] = destination * scale + offset
-    except (OSError, TypeError, ValueError, rasterio.errors.RasterioError) as exc:
+            with open_raster(rasterio, url) as source:
+                reproject(
+                    source=rasterio.band(source, 1), destination=destination,
+                    src_nodata=source.nodata if source.nodata is not None else 0,
+                    dst_crs=crs, dst_transform=transform, dst_nodata=np.nan,
+                    resampling=Resampling.nearest if name == "scl" else Resampling.bilinear,
+                )
+        return name, destination * scale + offset
+
+    try:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            bands = dict(executor.map(read_band, cena.bandas.items()))
+    except (ImportError, OSError, TypeError, ValueError, rasterio.errors.RasterioError) as exc:
         logger.info("Cena Sentinel-2 %s indisponível (%s)", cena.id, type(exc).__name__)
         return None
 
@@ -1035,6 +1040,7 @@ class SatelliteEngine:
 
     def analisar_observacoes(
         self, lat: float, lon: float, raio_km: float, estado: str, dias_back: int,
+        data_referencia: date | None = None,
     ) -> ObservacaoSatelite:
         if not HAS_RASTERIO:
             raise SatelliteUnavailable("Leitura de imagens Sentinel-2 indisponível: instale rasterio.")
@@ -1054,7 +1060,7 @@ class SatelliteEngine:
         if bbox[2] - bbox[0] > 180 or bbox[0] > bbox[2]:
             raise SatelliteUnavailable("Use uma área Sentinel-2 que não atravesse o antimeridiano.")
 
-        today = datetime.now(timezone.utc).date()
+        today = data_referencia or datetime.now(timezone.utc).date()
         scenes = _cenas_observadas(bbox, today - timedelta(days=dias_back), today)
         rows, columns = np.ogrid[:size, :size]
         circle = (rows + 0.5 - size / 2) ** 2 + (columns + 0.5 - size / 2) ** 2 <= (size / 2) ** 2
@@ -1200,10 +1206,11 @@ def register_endpoints(app) -> None:
             estado:  str   = FQ("PA"),
             sandbox: bool  = FQ(True),
             dias_back: int = FQ(15, ge=1, le=30),
+            data_referencia: date | None = None,
         ):
             """Compara a vegetação observada ou executa os detectores de demonstração."""
             try:
-                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back)
+                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
                 alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
                 return {
                     "sandbox":       sandbox,
@@ -1230,9 +1237,10 @@ def register_endpoints(app) -> None:
             lat: float = FQ(-8.0, ge=-84, le=84), lon: float = FQ(-53.0, ge=-180, le=180),
             estado: str = FQ("PA"), sandbox: bool = FQ(True), raio_km: float = FQ(30, ge=0.25, le=50),
             dias_back: int = FQ(15, ge=1, le=30),
+            data_referencia: date | None = None,
         ):
             try:
-                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back)
+                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
                 alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
                 return gerar_relatorio_sat(alertas, observacao)
             except SatelliteUnavailable as e:

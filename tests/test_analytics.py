@@ -155,3 +155,27 @@ def test_ai_real_mode_uses_only_verified_context_and_persists_real_report(monkey
     assert "deter-verified" in str(prompt)
     assert "sandbox-record" not in str(prompt)
     assert [report["id"] for report in client.get("/api/ai/reports").json()["reports"]] == [actual.json()["id"]]
+
+
+def test_public_ml_catalog_uses_earth_search_band_names_and_scale(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    assets = {
+        key: SimpleNamespace(href=f"https://example.invalid/{key}.tif", extra_fields={
+            "raster:bands": [{"scale": 0.0001, "offset": -0.1}],
+        }) for key in ml_engine.EARTH_ASSET_KEYS.values()
+    }
+    item = SimpleNamespace(id="public-test", datetime=datetime(2025, 7, 15, tzinfo=timezone.utc),
+                           properties={}, assets=assets)
+    catalog = Mock()
+    catalog.search.return_value.items.return_value = iter([item])
+    client = SimpleNamespace(open=Mock(return_value=catalog))
+    monkeypatch.setattr(ml_engine, "HAS_PYSTAC", True)
+    monkeypatch.setattr(ml_engine, "pystac_client", SimpleNamespace(Client=client), raising=False)
+
+    scene, = ml_engine.buscar_cenas_sentinel2(-9.5, -63.05, data_ini="2025-07-01", data_fim="2025-07-15")
+    assert scene["endpoint"] == "aws_element84"
+    assert scene["assets"]["B08"].endswith("/nir.tif")
+    assert scene["calibration"]["B04"] == pytest.approx((1.0, -1000.0))
+    assert catalog.search.call_args.kwargs["sortby"] == "-properties.datetime"
