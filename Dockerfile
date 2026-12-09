@@ -9,9 +9,9 @@ WORKDIR /app
 
 ARG GAIA_REQUIREMENTS=requirements.txt
 COPY requirements*.txt ./
-COPY config ./config
-COPY src ./src
-COPY gaia_field_app.html ./
+COPY --chown=10001:10001 config ./config
+COPY --chown=10001:10001 src ./src
+COPY --chown=10001:10001 gaia_field_app.html ./
 
 RUN python -m pip install --no-cache-dir --no-compile -r "${GAIA_REQUIREMENTS}" \
     && groupadd --gid 10001 gaia \
