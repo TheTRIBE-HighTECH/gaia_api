@@ -56,3 +56,29 @@ def test_beneficiarios_exige_fontes_vinculadas_e_rotula_simulacao(client, monkey
     assert demo.json()["sandbox"] is True
     assert all(entry["fontes"] == ["sandbox/synthetic"] for entry in demo.json()["beneficiarios"])
     assert "DADOS SINTÉTICOS" in client.get("/api/beneficiarios/report").text
+
+
+def test_car_uses_the_published_state_layer_and_fields(client, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    def observed(request, **_):
+        params = parse_qs(urlsplit(request.full_url).query)
+        assert params["typeNames"] == ["sicar:sicar_imoveis_pa"]
+        assert params["srsName"] == ["EPSG:4326"]
+        assert params["CQL_FILTER"] == ["municipio ILIKE '%Altamira%'"]
+        ring = [[-53, -6], [-52.99, -6], [-52.99, -5.99], [-53, -5.99], [-53, -6]]
+        return io.BytesIO(json.dumps({"features": [{
+            "id": "public-test",
+            "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]},
+            "properties": {"uf": "PA", "municipio": "Altamira", "area": 100, "cod_imovel": "PA-Teste",
+                           "status_imovel": "AT", "dat_criacao": "2023-11-09"},
+        }]}).encode())
+
+    monkeypatch.setattr(car_graph.urllib.request, "urlopen", observed)
+    response = client.get("/api/car/analise", params={"sandbox": "false", "estado": "PA", "municipio": "Altamira"})
+    assert response.status_code == 200
+    assert response.json()["imoveis_analisados"] == 1
+    record, = car_graph._load_car_cache("PA", "Altamira")
+    assert record.car_codigo == "PA-Teste"
+    assert record.area_ha == 100
+    assert record.data_inscricao == "2023-11-09"

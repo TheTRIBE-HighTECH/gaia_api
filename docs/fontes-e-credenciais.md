@@ -53,4 +53,4 @@ O commit de 8 de dezembro de 2026, pelo horário de São Paulo, alterou `src/api
 - A main ainda aponta para `deter-amz:deter_public`, que não consta no catálogo WFS. A alternativa operacional usa `deter-amz:deter_amz`. O dashboard da main mantém séries e limites ilustrativos em código e o CSV versionado é de demonstração.
 - O novo carregamento do dashboard é uma consulta HTTP no navegador. A ingestão da main tem disparo manual, sem configuração versionada de recorrência. A tarefa deste documento foi implementada sobre a branch operacional.
 
-Na verificação posterior, a URL HidroWeb usada pelo conector respondeu HTTP 401 e as duas camadas SICAR/WFS configuradas retornaram erro HTTP. As rotas reais sinalizam indisponibilidade quando a fonte não entrega uma série ou coleção utilizável.
+Na verificação posterior, HidroWeb respondeu HTTP 401. O catálogo público SICAR/WFS lista camadas por UF. O conector foi atualizado para consultar essas camadas e interpretar o esquema publicado. Validei a leitura e a persistência de dois imóveis do Pará em um banco descartável. As rotas reais sinalizam indisponibilidade quando a fonte não entrega uma série ou coleção utilizável.

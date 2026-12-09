@@ -55,6 +55,8 @@ from dataclasses import dataclass, field, asdict
 from enum import Enum
 
 import numpy as np
+from shapely.geometry import shape
+from shapely.errors import GEOSException
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -307,97 +309,76 @@ def _init_car_cache():
 def _fetch_car_wfs(estado: str, municipio: str = "",
                     bbox: Tuple = None, max_features: int = 500) -> List[Imovel]:
     """Busca uma amostra de imóveis reais via WFS público."""
-    layers = ["sicar:imoveis_amazonia", "sicar:imoveis_area_rural"]
-
+    uf = estado.upper()
+    if len(uf) != 2 or not uf.isascii() or not uf.isalpha():
+        raise CARUnavailable("Informe a sigla da UF para consultar o SICAR.")
     params = {
         "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": f"sicar:sicar_imoveis_{uf.lower()}",
         "outputFormat": "application/json", "count": str(max_features),
+        "srsName": "EPSG:4326",
     }
     if bbox:
         params["bbox"] = f"{bbox[0]},{bbox[1]},{bbox[2]},{bbox[3]},EPSG:4326"
-
-    cql_parts = []
-    if estado:
-        estado_filtrado = estado.upper().replace("'", "''")
-        cql_parts.append(f"estado_sigla = '{estado_filtrado}'")
     if municipio:
-        municipio_filtrado = municipio.replace("'", "''")
-        cql_parts.append(f"nom_municipio ILIKE '%{municipio_filtrado}%'")
-    if cql_parts:
-        params["CQL_FILTER"] = " AND ".join(cql_parts)
-
-    houve_resposta_valida = False
-    for layer in layers:
-        params["typeNames"] = layer
-        url = CAR_WFS_BASE + "?" + urllib.parse.urlencode(params)
-        try:
-            req  = urllib.request.Request(
-                url, headers={"User-Agent": "GAIA-EnvMon/2.0 (TheTRIBE)"}
-            )
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-                data = json.load(resp)
-            features = data.get("features") if isinstance(data, dict) else None
-            if not isinstance(features, list):
-                logger.warning("CAR WFS %s retornou uma coleção inválida", layer)
-                continue
-            imoveis = _parse_car_features(features)
-            if not features:
-                houve_resposta_valida = True
-            if imoveis:
-                _save_car_cache(imoveis)
-                logger.info("CAR WFS (%s): %s imóveis", layer, len(imoveis))
-                return imoveis
-        except (OSError, ValueError) as exc:
-            logger.warning("CAR WFS %s falhou (%s)", layer, type(exc).__name__)
-            continue
-
-    if houve_resposta_valida:
-        return []
-    raise CARUnavailable("SICAR/WFS não retornou uma coleção de imóveis utilizável.")
+        escaped = municipio.replace("'", "''")
+        params["CQL_FILTER"] = f"municipio ILIKE '%{escaped}%'"
+    url = CAR_WFS_BASE + "?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "GAIA-EnvMon/2.0 (TheTRIBE)"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            data = json.load(resp)
+    except (OSError, ValueError) as exc:
+        logger.warning("CAR WFS %s falhou (%s)", uf, type(exc).__name__)
+        raise CARUnavailable("SICAR/WFS indisponível.") from exc
+    features = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(features, list):
+        raise CARUnavailable("SICAR/WFS não retornou uma coleção GeoJSON.")
+    imoveis = _parse_car_features(features)
+    if features and not imoveis:
+        raise CARUnavailable("SICAR/WFS não retornou imóveis utilizáveis.")
+    if imoveis:
+        _save_car_cache(imoveis)
+    return imoveis
 
 
 def _parse_car_features(features: list) -> List[Imovel]:
     imoveis = []
     for feat in features:
         try:
-            props  = feat.get("properties", {})
-            geom   = feat.get("geometry", {})
-            coords = geom.get("coordinates", [])
-            gtype  = geom.get("type", "")
+            props = feat["properties"]
+            geometry = shape(feat["geometry"])
+            if geometry.is_empty or geometry.geom_type not in ("Polygon", "MultiPolygon"):
+                continue
+            polygon = max(geometry.geoms, key=lambda part: part.area) if geometry.geom_type == "MultiPolygon" else geometry
+            verts = [(point[0], point[1]) for point in polygon.exterior.coords]
+            center = geometry.centroid
+            if not (-180 <= center.x <= 180 and -90 <= center.y <= 90):
+                continue
 
-            if gtype == "MultiPolygon" and coords:
-                verts = [(p[0], p[1]) for p in coords[0][0]]
-            elif gtype == "Polygon" and coords:
-                verts = [(p[0], p[1]) for p in coords[0]]
-            else:
-                verts = []
-
-            lat_c = float(np.mean([v[1] for v in verts])) if verts else float(props.get("latitude", 0))
-            lon_c = float(np.mean([v[0] for v in verts])) if verts else float(props.get("longitude", 0))
-
-            area = float(props.get("num_area", props.get("area_ha", 0)) or 0)
-            if area == 0 and verts:
+            area = float(props.get("area", props.get("num_area", props.get("area_ha"))) or 0)
+            if not math.isfinite(area) or area < 0:
+                continue
+            if not area:
                 area = polygon_area_ha(verts)
 
-            codigo = str(props.get("cod_imovel",
-                         props.get("car_codigo",
-                         props.get("id", f"CAR-{len(imoveis):06d}"))))
-
+            code = props.get("cod_imovel") or props.get("car_codigo") or feat.get("id")
+            if not code:
+                continue
             imoveis.append(Imovel(
-                car_codigo=codigo,
-                estado=str(props.get("estado_sigla", props.get("estado", ""))),
-                municipio=str(props.get("nom_municipio", props.get("municipio", ""))),
+                car_codigo=str(code),
+                estado=str(props.get("uf") or props.get("estado_sigla") or props.get("estado") or ""),
+                municipio=str(props.get("municipio") or props.get("nom_municipio") or ""),
                 area_ha=round(area, 2),
-                status=str(props.get("ind_status", "ATIVO")),
-                lat_centroide=round(lat_c, 5),
-                lon_centroide=round(lon_c, 5),
-                vertices=verts[:50],
-                data_inscricao=str(props.get("dat_inscricao", ""))[:10],
-                tipo=str(props.get("tipo_imovel", props.get("tipo", "IRU"))),
+                status=str(props.get("status_imovel") or props.get("ind_status") or ""),
+                lat_centroide=round(center.y, 5),
+                lon_centroide=round(center.x, 5),
+                vertices=verts,
+                data_inscricao=str(props.get("dat_criacao") or props.get("dat_inscricao") or "")[:10],
+                tipo=str(props.get("tipo_imovel") or props.get("tipo") or ""),
                 fonte=CAR_WFS_SOURCE,
             ))
-        except Exception as e:
-            logger.debug(f"CAR parse error: {e}")
+        except (AttributeError, GEOSException, KeyError, TypeError, ValueError):
             continue
     return imoveis
 
