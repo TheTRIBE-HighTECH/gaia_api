@@ -107,3 +107,5 @@ gcloud run deploy gaia-api --project "$PROJECT_ID" --region "$REGION" \
 ```
 
 Valide `/ready` com uma identidade que tenha a função **Cloud Run Invoker**. Para operações de escrita e leitura de evidências, envie também a chave da aplicação. Autos e fotos ficam no PostgreSQL configurado para o serviço.
+
+[Fontes, credenciais e atualização automática](docs/fontes-e-credenciais.md)

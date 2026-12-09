@@ -85,7 +85,7 @@ except ImportError:
     HAS_SKIMAGE = False
 
 # ── Configuração ──────────────────────────────────────────────────────
-STAC_BASE    = "https://catalogue.dataspace.copernicus.eu/stac"
+STAC_BASE    = "https://stac.dataspace.copernicus.eu/v1"
 AWS_S2_BASE  = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs"
 EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search"
 SENTINEL_COG_HOSTS = {"sentinel-cogs.s3.us-west-2.amazonaws.com", "sentinel-cogs.s3.amazonaws.com"}
@@ -192,11 +192,12 @@ def buscar_cenas_stac(
     data_ini = (datetime.now()-timedelta(days=dias_back)).strftime("%Y-%m-%dT00:00:00Z")
     data_fim = datetime.now().strftime("%Y-%m-%dT23:59:59Z")
 
-    url = (f"{STAC_BASE}/collections/SENTINEL-2/items"
-           f"?bbox={','.join(map(str,bbox))}"
-           f"&datetime={data_ini}/{data_fim}"
-           f"&limit=10"
-           f"&filter=eo:cloud_cover<{max_nuvem}")
+    params = urllib.parse.urlencode({
+        "bbox": ",".join(map(str, bbox)),
+        "datetime": f"{data_ini}/{data_fim}",
+        "limit": 10,
+    })
+    url = f"{STAC_BASE}/collections/sentinel-2-l2a/items?{params}"
 
     logger.info(f"STAC: buscando cenas em bbox={bbox} período={data_ini[:10]}→{data_fim[:10]}")
 

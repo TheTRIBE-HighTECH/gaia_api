@@ -190,7 +190,7 @@ BAND_STD  = np.array([320.0, 410.0, 420.0,  980.0,  870.0,  780.0], dtype=np.flo
 # STAC endpoints para dados reais
 STAC_ENDPOINTS = {
     "planetary_computer": "https://planetarycomputer.microsoft.com/api/stac/v1",
-    "copernicus":         "https://catalogue.dataspace.copernicus.eu/stac",
+    "copernicus":         "https://stac.dataspace.copernicus.eu/v1",
     "aws_element84":      "https://earth-search.aws.element84.com/v1",
 }
 

@@ -33,7 +33,7 @@ class DBConfig:
             raise ValueError("DB_BACKEND deve ser auto, sqlite ou postgresql")
         if backend != "auto":
             return backend != "sqlite"
-        return bool(self.database_url) or IS_GCP or ENV.lower() in ("staging", "production")
+        return bool(self.database_url or self.cloud_sql_conn) or IS_GCP or ENV.lower() in ("staging", "production")
 
     @property
     def postgres_url(self) -> str:
@@ -46,7 +46,7 @@ class DBConfig:
         password = quote(self.db_pass, safe="")
         database = quote(self.db_name, safe="")
         credentials = f"postgresql+psycopg2://{user}:{password}@"
-        if self.cloud_sql_conn and IS_GCP:
+        if self.cloud_sql_conn:
             socket = urlencode({"host": f"/cloudsql/{self.cloud_sql_conn}"})
             return f"{credentials}/{database}?{socket}"
         host = self.db_host
