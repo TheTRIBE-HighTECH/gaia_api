@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>GAIA · Environmental Intelligence</title>
+<style>.leaflet-container{position:relative;overflow:hidden;background:#1a1a2e}.leaflet-map-pane,.leaflet-tile-pane,.leaflet-overlay-pane,.leaflet-shadow-pane,.leaflet-marker-pane,.leaflet-popup-pane{position:absolute;left:0;top:0}.leaflet-tile-pane{z-index:2}.leaflet-overlay-pane{z-index:4}.leaflet-shadow-pane{z-index:5}.leaflet-marker-pane,.leaflet-popup-pane{z-index:6}.leaflet-tile{position:absolute;filter:inherit}.leaflet-tile-container{pointer-events:none}.leaflet-zoom-box{border:2px dotted #38f;background:rgba(255,255,255,.5)}.leaflet-container a{color:#0078a8}.leaflet-container a.leaflet-active{outline:2px solid orange}.leaflet-zoom-animated{-webkit-transform-origin:0 0;transform-origin:0 0}.leaflet-fade-anim .leaflet-tile{will-change:opacity}.leaflet-zoom-anim .leaflet-zoom-animated{will-change:transform}.leaflet-top,.leaflet-bottom{position:absolute;z-index:1000;pointer-events:none}.leaflet-top{top:0}.leaflet-bottom{bottom:0}.leaflet-left{left:0}.leaflet-right{right:0}.leaflet-control{position:relative;float:left;pointer-events:visiblePainted;pointer-events:auto}.leaflet-right .leaflet-control{float:right}.leaflet-top .leaflet-control{margin-top:10px}.leaflet-bottom .leaflet-control{margin-bottom:10px}.leaflet-left .leaflet-control{margin-left:10px}.leaflet-right .leaflet-control{margin-right:10px}.leaflet-control-zoom{border:2px solid rgba(0,0,0,.2);background-clip:padding-box}.leaflet-bar{box-shadow:0 1px 5px rgba(0,0,0,.65);border-radius:4px}.leaflet-bar a,.leaflet-bar a:hover{background-color:#fff;border-bottom:1px solid #ccc;width:26px;height:26px;line-height:26px;display:block;text-align:center;text-decoration:none;color:black}.leaflet-control-layers{box-shadow:0 1px 5px rgba(0,0,0,.4);background:#fff;border-radius:5px}.leaflet-popup{position:absolute;text-align:center}.leaflet-popup-content-wrapper{background:#fff;color:#333;box-shadow:0 3px 14px rgba(0,0,0,.4);border-radius:12px}.leaflet-popup-tip-container{margin:0 auto;width:40px;height:20px;overflow:hidden}.leaflet-popup-tip{background:#fff;width:17px;height:17px;padding:1px;margin:-10px auto 0;transform:rotate(45deg);box-shadow:0 3px 14px rgba(0,0,0,.4)}.leaflet-popup-content{margin:13px 19px;line-height:1.4}</style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -39,8 +40,9 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 .leaflet-container{background:#010C01!important}
 .leaflet-tile-pane{filter:saturate(.6) brightness(.78)}
 #sb{width:255px;background:var(--sf);border-left:1px solid var(--b);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
-.tbb{display:flex;border-bottom:1px solid var(--b)}
-.tb{flex:1;padding:8px 2px;font-size:7px;letter-spacing:1px;text-align:center;cursor:pointer;color:var(--m);border-bottom:2px solid transparent;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit}
+.tbb{display:flex;border-bottom:1px solid var(--b);overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;scrollbar-width:none}
+.tbb::-webkit-scrollbar{display:none}
+.tb{flex:0 0 auto;padding:6px 7px;font-size:6.5px;letter-spacing:.5px;text-align:center;cursor:pointer;color:var(--m);border-bottom:2px solid transparent;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit;white-space:nowrap}
 .tb.on{color:var(--g);border-bottom-color:var(--g)}
 .sp{flex:1;overflow-y:auto;display:none}
 .sp.on{display:block}
@@ -95,8 +97,6 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 .dpx:hover{color:var(--r)}
 #toast{position:fixed;top:85px;left:50%;transform:translateX(-50%);background:var(--g2);border:1px solid var(--g);padding:5px 14px;font-size:8px;letter-spacing:1px;color:var(--g);z-index:9999;display:none;pointer-events:none}
 </style>
-</head>
-<body>
 <div id="app">
 <div id="hdr">
   <span style="font-size:18px">🌿</span>
@@ -243,6 +243,9 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
       <button class="tb" onclick="showT('ml',this)">ML</button>
       <button class="tb" onclick="showT('feedback',this)">LOOP</button>
       <button class="tb" onclick="showT('politico',this)" style="color:#F87171">POLÍTICA</button>
+      <button class="tb" onclick="showT('cartorial',this)" style="color:#FB923C">CARTÓRIO</button>
+      <button class="tb" onclick="showT('vazamento',this)" style="color:#A78BFA">VAZAMENTO</button>
+      <button class="tb" onclick="showT('permanencia',this)" style="color:#34D399">PERMANÊNCIA</button>
     </div>
     <div class="sp on" id="panel-alertas"><div class="sc"><div class="st">// TOP ALERTAS DETER</div><div id="alist"></div></div></div>
     <div class="sp" id="panel-fogo">
@@ -482,10 +485,135 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
         </div>
       </div>
     </div>
+
+    <!-- ── CARTÓRIO · LAVAGEM FUNDIÁRIA ─────────────────────────── -->
+    <div class="sp" id="panel-cartorial">
+      <div class="sc">
+        <div class="st" style="color:#FB923C">// DETECÇÃO DE LAVAGEM DE TERRA · CADEIA CARTORIAL REVERSA</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="car-kpis">
+          <div class="kp" style="border-color:#FB923C33"><div class="kn" style="color:#FB923C" id="car-k1">3</div><div class="kl">cadeias analisadas</div></div>
+          <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="car-k2">3</div><div class="kl">lavagem confirmada</div></div>
+          <div class="kp" style="border-color:#FBBF2433"><div class="kn" style="color:#FBBF24" id="car-k3">52,900</div><div class="kl">ha suspeitos</div></div>
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#34D399" id="car-k4">18</div><div class="kl">padrões detectados</div></div>
+        </div>
+      </div>
+      <div class="sc" id="car-tabela-wrap">
+        <div class="st" style="color:#FB923C">// RANKING DE SUSPEIÇÃO · CNJ BASE NACIONAL DE IMÓVEIS</div>
+        <div id="car-tabela" style="font-size:7.5px"></div>
+      </div>
+      <div class="sc" id="car-timeline-wrap">
+        <div class="st" style="color:#FCA5A5">// CADEIA DE CUSTÓDIA REVERSA · LINHA DO TEMPO FORENSE</div>
+        <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap" id="car-btns"></div>
+        <div id="car-timeline" style="font-size:7.5px"></div>
+      </div>
+      <div class="sc">
+        <div class="st" style="color:#FB923C">// PADRÕES DE GRILAGEM DETECTADOS</div>
+        <div id="car-patterns" style="font-size:7.5px"></div>
+      </div>
+    </div>
+
+    <!-- ── VAZAMENTO · LEAKAGE DETECTOR ─────────────────────────── -->
+    <div class="sp" id="panel-vazamento">
+      <div class="sc">
+        <div class="st" style="color:#A78BFA">// DETECTOR DE VAZAMENTO (LEAKAGE) · METODOLOGIA VERRA VM0007 · MODELO β×exp(−dist)</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="vaz-kpis">
+          <div class="kp" style="border-color:#A78BFA33"><div class="kn" style="color:#A78BFA" id="vaz-k1">—</div><div class="kl">Leakage Factor</div></div>
+          <div class="kp" style="border-color:#A78BFA33"><div class="kn" style="color:#C4B5FD" id="vaz-k2">—</div><div class="kl">Largura Belt (km)</div></div>
+          <div class="kp" style="border-color:#A78BFA33"><div class="kn" style="color:#DDD6FE" id="vaz-k3">—</div><div class="kl">Desm. Evitado (ha)</div></div>
+          <div class="kp" style="border-color:#A78BFA33"><div class="kn" style="color:#EDE9FE" id="vaz-k4">—</div><div class="kl">Status Verra</div></div>
+        </div>
+        <!-- Seletor de projeto simulado -->
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <span style="color:#6B7280;font-size:10px">PROJETO REDD+:</span>
+          <button class="vaz-proj-btn active" onclick="selVazProjeto(0,this)" style="font-size:10px;padding:2px 8px;background:#A78BFA22;border:1px solid #A78BFA66;color:#A78BFA;cursor:pointer;border-radius:3px">Candeias do Jamari · RO</button>
+          <button class="vaz-proj-btn" onclick="selVazProjeto(1,this)" style="font-size:10px;padding:2px 8px;background:#1a1a2e;border:1px solid #374151;color:#6B7280;cursor:pointer;border-radius:3px">São Félix do Xingu · PA</button>
+          <button class="vaz-proj-btn" onclick="selVazProjeto(2,this)" style="font-size:10px;padding:2px 8px;background:#1a1a2e;border:1px solid #374151;color:#6B7280;cursor:pointer;border-radius:3px">Alta Floresta · MT</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+          <!-- Diagrama espacial SVG -->
+          <div style="background:#0d0d1a;border:1px solid #A78BFA33;border-radius:4px;padding:10px">
+            <div class="st" style="color:#A78BFA;margin-bottom:6px">// DELIMITAÇÃO ESPACIAL · CINTURÃO DINÂMICO</div>
+            <svg id="vaz-mapa-svg" viewBox="0 0 320 220" style="width:100%;height:auto;display:block"></svg>
+          </div>
+          <!-- Gráfico pressão temporal -->
+          <div style="background:#0d0d1a;border:1px solid #A78BFA33;border-radius:4px;padding:10px">
+            <div class="st" style="color:#A78BFA;margin-bottom:6px">// PRESSÃO INVERSA · PROJETO vs. BELT (ha/ano)</div>
+            <svg id="vaz-chart-svg" viewBox="0 0 380 200" style="width:100%;display:block"></svg>
+          </div>
+        </div>
+        <!-- Fórmula + breakdown -->
+        <div style="background:#0d0d1a;border:1px solid #A78BFA33;border-radius:4px;padding:10px;margin-bottom:8px" id="vaz-formula-box">
+          <div class="st" style="color:#A78BFA;margin-bottom:6px">// LEAKAGE FACTOR · CÁLCULO AUTOMÁTICO</div>
+          <div id="vaz-formula-body"></div>
+        </div>
+        <!-- Tabela de histórico anual -->
+        <div style="background:#0d0d1a;border:1px solid #A78BFA33;border-radius:4px;padding:10px">
+          <div class="st" style="color:#A78BFA;margin-bottom:6px">// SÉRIE HISTÓRICA · MONITORAMENTO ANUAL</div>
+          <table style="width:100%;border-collapse:collapse;font-size:10px" id="vaz-table"></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PERMANÊNCIA · RISK SCORE ──────────────────────────────── -->
+    <div class="sp" id="panel-permanencia">
+      <div class="sc">
+        <div class="st" style="color:#34D399">// SCORE DE PERMANÊNCIA · RISCO DE REVERSÃO DE CRÉDITO · 5 VETORES</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px">
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#34D399;font-size:22px" id="perm-score-total">—</div><div class="kl">Score Permanência (0–100)</div></div>
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#6EE7B7" id="perm-classe">—</div><div class="kl">Classe de Risco</div></div>
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#A7F3D0" id="perm-buffer">—</div><div class="kl">Buffer Verra (%)</div></div>
+          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#D1FAE5" id="perm-creditos">—</div><div class="kl">Créditos Líquidos (est.)</div></div>
+        </div>
+        <!-- Seletor de área -->
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <span style="color:#6B7280;font-size:10px">ÁREA DE ANÁLISE:</span>
+          <button class="perm-area-btn active" onclick="selPermArea(0,this)" style="font-size:10px;padding:2px 8px;background:#34D39922;border:1px solid #34D39966;color:#34D399;cursor:pointer;border-radius:3px">TI Karipuna · RO</button>
+          <button class="perm-area-btn" onclick="selPermArea(1,this)" style="font-size:10px;padding:2px 8px;background:#1a1a2e;border:1px solid #374151;color:#6B7280;cursor:pointer;border-radius:3px">TI Kayapó · PA</button>
+          <button class="perm-area-btn" onclick="selPermArea(2,this)" style="font-size:10px;padding:2px 8px;background:#1a1a2e;border:1px solid #374151;color:#6B7280;cursor:pointer;border-radius:3px">UC Juruena · MT</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+          <!-- Radar dos 5 vetores -->
+          <div style="background:#0d0d1a;border:1px solid #34D39933;border-radius:4px;padding:10px">
+            <div class="st" style="color:#34D399;margin-bottom:6px">// VETORES DE RISCO · RADAR</div>
+            <svg id="perm-radar-svg" viewBox="0 0 280 260" style="width:100%;display:block"></svg>
+          </div>
+          <!-- Gauge do score total -->
+          <div style="background:#0d0d1a;border:1px solid #34D39933;border-radius:4px;padding:10px">
+            <div class="st" style="color:#34D399;margin-bottom:6px">// SCORE COMPOSTO · GAUGE DE PERMANÊNCIA</div>
+            <svg id="perm-gauge-svg" viewBox="0 0 300 180" style="width:100%;height:auto;display:block"></svg>
+            <div id="perm-gauge-label" style="text-align:center;font-size:11px;color:#6EE7B7;margin-top:4px"></div>
+          </div>
+        </div>
+        <!-- Detalhamento dos 5 vetores -->
+        <div style="background:#0d0d1a;border:1px solid #34D39933;border-radius:4px;padding:10px;margin-bottom:8px">
+          <div class="st" style="color:#34D399;margin-bottom:6px">// DECOMPOSIÇÃO DO SCORE · 5 VETORES DE RISCO</div>
+          <div id="perm-vetores-grid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px"></div>
+        </div>
+        <!-- Recomendação Verra -->
+        <div style="background:#0d0d1a;border:1px solid #34D39933;border-radius:4px;padding:10px" id="perm-recomendacao"></div>
+      </div>
+    </div>
   </div>
+
 </div>
 </div>
 <div id="toast"></div>
+<!-- Modal relatório MPF/TCU -->
+<div id="rel-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9998;align-items:center;justify-content:center">
+  <div style="background:#0A1A0A;border:1px solid #F87171;padding:16px;width:min(90vw,600px);max-height:80vh;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:9px;font-weight:700;color:#F87171;letter-spacing:2px">RELATÓRIO MPF / TCU · GAIA</div>
+      <button onclick="fecharModal()" style="background:none;border:1px solid #4A7A4F;color:#4A7A4F;cursor:pointer;font-size:10px;padding:2px 8px;font-family:monospace">X</button>
+    </div>
+    <div style="font-size:7px;color:#4A7A4F">Selecione todo o texto (Ctrl+A) e copie, ou use o botão abaixo.</div>
+    <textarea id="rel-modal-txt" readonly style="flex:1;min-height:300px;background:#010C01;border:1px solid #0D2D0D;color:#C8E6C9;font-family:monospace;font-size:7.5px;padding:8px;resize:none;outline:none;line-height:1.7"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button onclick="copiarRelatorio()" style="font-size:8px;padding:6px 14px;background:#F8717122;border:1px solid #F87171;color:#F87171;cursor:pointer;font-family:monospace;letter-spacing:1px">COPIAR</button>
+      <button onclick="fecharModal()" style="font-size:8px;padding:6px 14px;background:#1B5E2022;border:1px solid #3DDC68;color:#3DDC68;cursor:pointer;font-family:monospace;letter-spacing:1px">FECHAR</button>
+    </div>
+  </div>
+</div>
+
 
 <script>
 // ================================================================
@@ -709,6 +837,182 @@ var POL_REDES = [
    nivel:"ALTO",
    nota_mpf:"Sen. Plínio Valério (CMADS+CINDRA) declara 4.500 ha no AM. Área com alertas DETER desde 2021 sem autuação."},
 ];
+
+// ── CARTÓRIO · DADOS (cartorial_engine.py · GAIA v15) ──────────────────────
+var CAR_CADEIAS = [
+  {
+    matricula:"MAT-RO-000847-2019", municipio:"Candeias do Jamari", uf:"RO",
+    area_ha:18400, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    anos:6, titulares:3, transferencias:3, vtns_abaixo:3,
+    valor_total:1886000, hash:"48d1f60c78313902",
+    alertas:[
+      {tipo:"SUBVALORACAO_VTN",           evidencia:"3 transações a ~R$50/ha vs VTN R$5.800/ha (0,9%). Diferença estimada: R$238 M."},
+      {tipo:"COORDENADA_IDENTICA",        evidencia:"Coordenadas (-9.72,-63.11) em 4 matrículas distintas — duplo registro intencional."},
+      {tipo:"FRAGMENTACAO_REAGRUPAMENTO", evidencia:"Área oscila 4.600→18.400 ha ao longo da cadeia. Fragmentação para evitar limiar SIGEF."},
+      {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2012 em Candeias do Jamari — dominialidade pública histórica. CF art.191 §único."},
+    ],
+    linha_tempo:[
+      {data:"2012-11-03", titular:"João M. S.",             natureza:"usucapião",    area:4600,  valor:92000},
+      {data:"2014-04-07", titular:"Agropastoril Candeias",  natureza:"retificação",  area:18400, valor:230000},
+      {data:"2017-08-22", titular:"Agropastoril Candeias",  natureza:"aquisição",    area:18400, valor:736000},
+      {data:"2019-03-14", titular:"Fazenda Rancho Alegre",  natureza:"aquisição",    area:18400, valor:920000},
+    ],
+  },
+  {
+    matricula:"MAT-PA-003421-2021", municipio:"São Félix do Xingu", uf:"PA",
+    area_ha:9800, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    anos:8, titulares:5, transferencias:4, vtns_abaixo:4,
+    valor_total:832000, hash:"a2c9e3f14b770051",
+    alertas:[
+      {tipo:"VELOCIDADE_TRANSFERENCIA",   evidencia:"4 transferências em 8 anos (2013→2021) com 5 titulares distintos — cadeia de laranjas."},
+      {tipo:"SUBVALORACAO_VTN",           evidencia:"Valores entre R$5–20/ha vs VTN R$2.900/ha. Todas as transações < 1% do referencial."},
+      {tipo:"CADEIA_LARANJA",             evidencia:"5 titulares distintos, área constante (9.800 ha), coordenadas idênticas ao longo de 8 anos."},
+      {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2013, São Félix do Xingu — alto risco documentado (MPF 2019)."},
+    ],
+    linha_tempo:[
+      {data:"2013-07-14", titular:"Rosilane A. M.",         natureza:"usucapião",  area:9800, valor:49000},
+      {data:"2015-03-22", titular:"Rosilane A. M.",         natureza:"partilha",   area:9800, valor:98000},
+      {data:"2018-09-30", titular:"Adilson P. F.",          natureza:"aquisição",  area:9800, valor:196000},
+      {data:"2020-02-11", titular:"Pecuária São Félix ME",  natureza:"aquisição",  area:9800, valor:245000},
+      {data:"2021-06-18", titular:"Investimentos Xingu",    natureza:"aquisição",  area:9800, valor:294000},
+    ],
+  },
+  {
+    matricula:"MAT-MT-007812-2022", municipio:"Alta Floresta", uf:"MT",
+    area_ha:24700, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    anos:6, titulares:3, transferencias:5, vtns_abaixo:4,
+    valor_total:7543000, hash:"9f1d2a8c45e36b70",
+    alertas:[
+      {tipo:"FRAGMENTACAO_REAGRUPAMENTO", evidencia:"Área-mãe (24.700 ha) fragmentada em 4 lotes de 6.175 ha em 2 dias, reagrupada sob nova empresa em 2022."},
+      {tipo:"SUBVALORACAO_VTN",           evidencia:"Fragmentos vendidos a R$50/ha vs VTN R$5.100/ha (1%). Ganho oculto estimado: ~R$614 M."},
+      {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2016, Alta Floresta — 3ª maior área de grilagem MT (Imazon 2022)."},
+      {tipo:"CADEIA_LARANJA",             evidencia:"3 titulares com endereços comuns em Sinop/MT. PJ constituída 30 dias antes da 1ª transação."},
+    ],
+    linha_tempo:[
+      {data:"2016-11-12", titular:"Claudemir V. T.",             natureza:"usucapião",    area:24700, valor:617500},
+      {data:"2020-04-19", titular:"Pecuária Alta Ltda (×4)",     natureza:"fragmentação", area:6175,  valor:1235000},
+      {data:"2022-01-08", titular:"Agropecuária Floresta Verde",  natureza:"reagrupamento",area:24700, valor:4940000},
+    ],
+  },
+];
+var CAR_SELECIONADA = 0;
+
+function renderCartorialPanel(){
+  // KPIs
+  var totalHa = CAR_CADEIAS.reduce(function(s,c){return s+c.area_ha;},0);
+  var totalAlertas = CAR_CADEIAS.reduce(function(s,c){return s+c.alertas.length;},0);
+  var confirmadas = CAR_CADEIAS.filter(function(c){return c.nivel==="LAVAGEM_CONFIRMADA";}).length;
+  document.getElementById("car-k1").textContent = CAR_CADEIAS.length;
+  document.getElementById("car-k2").textContent = confirmadas;
+  document.getElementById("car-k3").textContent = totalHa.toLocaleString("pt-BR");
+  document.getElementById("car-k4").textContent = totalAlertas;
+
+  // Tabela ranking
+  var html = '<table style="width:100%;border-collapse:collapse">';
+  html += '<tr style="color:var(--m);font-size:7px;border-bottom:1px solid var(--b)">'
+        + '<th style="text-align:left;padding:3px 4px;font-weight:400">MATRÍCULA</th>'
+        + '<th style="text-align:right;padding:3px 4px;font-weight:400">ÁREA</th>'
+        + '<th style="text-align:right;padding:3px 4px;font-weight:400">SCORE</th>'
+        + '<th style="text-align:left;padding:3px 4px;font-weight:400">NÍVEL</th>'
+        + '<th style="text-align:right;padding:3px 4px;font-weight:400">ALERTAS</th></tr>';
+  CAR_CADEIAS.forEach(function(c,i){
+    var cor = c.score>=75?"#F87171":c.score>=45?"#FB923C":"#FBBF24";
+    var bg  = i===CAR_SELECIONADA?"background:rgba(251,146,60,.08);":"";
+    html += '<tr style="cursor:pointer;'+bg+'border-bottom:1px solid #1a1a22" onclick="selecionarCadeia('+i+')">'
+          + '<td style="padding:4px;font-family:monospace;font-size:7px">'+c.matricula+'</td>'
+          + '<td style="padding:4px;text-align:right;color:var(--m)">'+c.area_ha.toLocaleString("pt-BR")+' ha</td>'
+          + '<td style="padding:4px;text-align:right"><span style="color:'+cor+';font-weight:700">'+c.score+'</span></td>'
+          + '<td style="padding:4px"><span style="font-size:6.5px;color:'+cor+';border:1px solid '+cor+'55;padding:1px 4px;border-radius:2px">'+c.nivel.replace(/_/g," ")+'</span></td>'
+          + '<td style="padding:4px;text-align:right;color:var(--m)">'+c.alertas.length+'</td></tr>';
+  });
+  html += '</table>';
+  document.getElementById("car-tabela").innerHTML = html;
+
+  // Botões seleção
+  var btns = "";
+  CAR_CADEIAS.forEach(function(c,i){
+    var ativo = i===CAR_SELECIONADA?"background:rgba(251,146,60,.15);border-color:#FB923C;color:#FB923C":"color:var(--m)";
+    btns += '<button onclick="selecionarCadeia('+i+')" style="'+ativo+';font-size:7px;font-family:monospace;background:var(--sf2);border:1px solid var(--b);padding:3px 8px;cursor:pointer;border-radius:2px">'+c.municipio+' <span style="opacity:.6">'+c.uf+'</span></button>';
+  });
+  document.getElementById("car-btns").innerHTML = btns;
+
+  renderCadeiaTimeline(CAR_SELECIONADA);
+  renderPatterns();
+}
+
+function selecionarCadeia(idx){
+  CAR_SELECIONADA=idx;
+  renderCartorialPanel();
+}
+
+function renderCadeiaTimeline(idx){
+  var c = CAR_CADEIAS[idx];
+  var TCOR = {usucapião:"#A78BFA",aquisição:"#60A5FA",partilha:"#FBBF24",retificação:"#F87171",fragmentação:"#FB923C",reagrupamento:"#34D399",dação:"#94A3B8"};
+  var ACOR = {SUBVALORACAO_VTN:"#F87171",COORDENADA_IDENTICA:"#FB923C",VELOCIDADE_TRANSFERENCIA:"#FBBF24",FRAGMENTACAO_REAGRUPAMENTO:"#60A5FA",RETIFICACAO_EXPANSIVA:"#F87171",REGISTRO_SEM_HISTORICO:"#A78BFA",USUCAPIAO_AREA_PUBLICA:"#EF4444",CADEIA_LARANJA:"#FBBF24"};
+  var html = "";
+  // Header
+  html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">'
+        + '<span style="font-family:monospace;color:#FB923C;font-size:8px">'+c.matricula+'</span>'
+        + '<span style="color:var(--m);font-size:7px">'+c.area_ha.toLocaleString("pt-BR")+' ha · '+c.anos+' anos · '+c.titulares+' titulares</span>'
+        + '<span style="color:var(--m);font-size:6.5px">hash: '+c.hash+'</span></div>';
+  // Timeline
+  html += '<div style="position:relative;padding-left:16px;margin-bottom:12px">'
+        + '<div style="position:absolute;left:5px;top:0;bottom:0;width:1px;background:#333"></div>';
+  c.linha_tempo.forEach(function(ev){
+    var cor = TCOR[ev.natureza]||"#888";
+    var vha = ev.area>0?"R$"+(ev.valor/ev.area).toFixed(0)+"/ha":"";
+    html += '<div style="position:relative;margin-bottom:10px">'
+          + '<div style="position:absolute;left:-13px;top:2px;width:8px;height:8px;border-radius:50%;background:'+cor+';border:1px solid #111"></div>'
+          + '<div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap">'
+          + '<span style="font-family:monospace;font-size:7px;color:var(--m)">'+ev.data+'</span>'
+          + '<span style="font-size:7px;font-weight:600">'+ev.titular+'</span>'
+          + '<span style="font-size:6.5px;color:'+cor+';border:1px solid '+cor+'55;padding:0 3px;border-radius:2px">'+ev.natureza+'</span></div>'
+          + '<div style="font-size:7px;color:var(--m);margin-top:1px">'+ev.area.toLocaleString("pt-BR")+' ha · R$ '+ev.valor.toLocaleString("pt-BR")+(vha?' · '+vha:'')+'</div></div>';
+  });
+  html += '</div>';
+  // Alertas
+  html += '<div style="margin-top:4px">';
+  c.alertas.forEach(function(a){
+    var cor = ACOR[a.tipo]||"#888";
+    html += '<div style="display:flex;gap:6px;margin-bottom:5px;align-items:flex-start">'
+          + '<span style="flex-shrink:0;font-size:6.5px;font-family:monospace;color:'+cor+';border:1px solid '+cor+'44;padding:1px 4px;border-radius:2px;margin-top:1px;white-space:nowrap">'+a.tipo.replace(/_/g," ")+'</span>'
+          + '<span style="font-size:7px;color:var(--m);line-height:1.5">'+a.evidencia+'</span></div>';
+  });
+  html += '</div>';
+  // MPF
+  html += '<div style="margin-top:8px;padding:6px 8px;background:rgba(248,113,113,.06);border-left:2px solid #F87171">'
+        + '<div style="font-size:7px;color:#FCA5A5;font-family:monospace;margin-bottom:3px">// RECOMENDAÇÃO MPF</div>';
+  if(c.score>=75) html += '<div style="font-size:7.5px;line-height:1.7;color:var(--t)">► Encaminhar GAJ-Patrimônio Público / PFDC<br>► Suspensão cautelar de atos notariais<br>► Georreferenciamento contraditório SIGEF</div>';
+  else if(c.score>=45) html += '<div style="font-size:7.5px;line-height:1.7;color:var(--t)">► Instaurar procedimento de averiguação<br>► Notificar SPU + INCRA — conferência de dominialidade</div>';
+  html += '</div>';
+  document.getElementById("car-timeline").innerHTML = html;
+}
+
+function renderPatterns(){
+  var PADROES = [
+    {tipo:"SUBVALORACAO_VTN",           cor:"#F87171", n:3, desc:"Valor declarado < 30% do VTN×área — venda fictícia para disfarçar a origem ilegal."},
+    {tipo:"USUCAPIAO_AREA_PUBLICA",     cor:"#EF4444", n:3, desc:"Usucapião em área de dominialidade pública documentada (CF art.191 §único = nulo)."},
+    {tipo:"FRAGMENTACAO_REAGRUPAMENTO", cor:"#60A5FA", n:2, desc:"Área fracionada para evitar limiar SIGEF, reagrupada sob novo CNPJ."},
+    {tipo:"COORDENADA_IDENTICA",        cor:"#FB923C", n:2, desc:"Mesmas coordenadas em matrículas distintas — duplo registro ou sobreposição intencional."},
+    {tipo:"CADEIA_LARANJA",             cor:"#FBBF24", n:2, desc:"Múltiplos titulares nominais com área e localização constantes ao longo de anos."},
+    {tipo:"VELOCIDADE_TRANSFERENCIA",   cor:"#34D399", n:1, desc:"3+ transferências em < 36 meses — lavagem por circulação rápida de titularidade."},
+    {tipo:"RETIFICACAO_EXPANSIVA",      cor:"#A78BFA", n:1, desc:"'Retificação' cartorial que expande a área > 150% sem novo georreferenciamento."},
+    {tipo:"REGISTRO_SEM_HISTORICO",     cor:"#94A3B8", n:1, desc:"Município sem histórico fundiário privado documentado antes de 2000."},
+  ];
+  var total = PADROES.reduce(function(s,p){return s+p.n;},0);
+  var html = "";
+  PADROES.forEach(function(p){
+    var pct = Math.round(p.n/total*100);
+    var bw  = Math.round(p.n/PADROES[0].n*100);
+    html += '<div style="margin-bottom:7px">'
+          + '<div style="display:flex;justify-content:space-between;margin-bottom:2px">'
+          + '<span style="font-family:monospace;font-size:7px;color:'+p.cor+'">'+p.tipo.replace(/_/g," ")+'</span>'
+          + '<span style="font-size:7px;color:var(--m)">'+p.n+'× ('+pct+'%)</span></div>'
+          + '<div style="height:3px;background:var(--b);border-radius:2px;margin-bottom:3px"><div style="height:3px;width:'+bw+'%;background:'+p.cor+';border-radius:2px"></div></div>'
+          + '<div style="font-size:7px;color:var(--m);line-height:1.5">'+p.desc+'</div></div>';
+  });
+  document.getElementById("car-patterns").innerHTML = html;
+}
 
 function renderPoliticoPanel(){
   // KPIs
@@ -1067,11 +1371,20 @@ function gerarRelatorioPol(){
   });
   txt += "Base legal: Lei 12.527/2011, Res. TSE 23.607/2019\n";
   txt += "Sistema GAIA — TheTRIBE (São Paulo)\n";
-  var blob = new Blob([txt], {type:"text/plain"});
-  var a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "gaia_relatorio_politico_" + new Date().toISOString().slice(0,10) + ".txt";
-  a.click();
+  // Mostrar modal (download via blob bloqueado no artifact sandbox)
+  var m = document.getElementById('rel-modal');
+  document.getElementById('rel-modal-txt').value = txt;
+  m.style.display = 'flex';
+}
+function fecharModal(){
+  document.getElementById('rel-modal').style.display='none';
+}
+function copiarRelatorio(){
+  var ta = document.getElementById('rel-modal-txt');
+  ta.select();
+  try { navigator.clipboard.writeText(ta.value).catch(function(){}); } catch(e){}
+  document.execCommand('copy');
+  toast('Relatório copiado para a área de transferência');
 }
 
 function dispararConstrucao(){
@@ -1097,24 +1410,40 @@ for(var la=-12;la<=5;la+=.5){for(var lo=-75;lo<=-44;lo+=.5){var s=0;for(var fi=0
 // ================================================================
 // MAPA LEAFLET
 // ================================================================
-var map = L.map('map',{center:[-5.5,-58],zoom:5,zoomControl:true,attributionControl:false});
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{opacity:.45,maxZoom:18}).addTo(map);
-L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
+var map = null;
+try {
+  map = L.map('map',{center:[-5.5,-58],zoom:5,zoomControl:true,attributionControl:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{opacity:.45,maxZoom:18}).addTo(map);
+  L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
+} catch(e) { console.warn('Leaflet não carregou:', e); }
+// Fix iframe/artifact sizing — realinha tiles + overlay após resize
+if(map){
+  setTimeout(function(){ map.invalidateSize(); }, 400);
+  window.addEventListener('resize', function(){ map.invalidateSize(); });
+}
 
 var SAT_ALERTAS = [];
-var LY = {
-  deter:   L.layerGroup(),
-  fogo:    L.layerGroup(),
-  ti:      L.layerGroup(),
-  uc:      L.layerGroup(),
-  car:     L.layerGroup(),
-  frentes: L.layerGroup(),
-  risco:   L.layerGroup(),
-  hidro:   L.layerGroup(),
-  sat:     L.layerGroup(),
-  ml:      L.layerGroup()
-};
-Object.keys(LY).forEach(function(k){LY[k].addTo(map);});
+// Fallback no-op layer — evita crash se Leaflet não carregou no iframe
+var _noopLayer = {addTo:function(){return this;},clearLayers:function(){},addLayer:function(){},removeLayer:function(){},hasLayer:function(){return false;},bindPopup:function(){return this;},on:function(){return this;}};
+var LY;
+try {
+  LY = {
+    deter:   L.layerGroup(),
+    fogo:    L.layerGroup(),
+    ti:      L.layerGroup(),
+    uc:      L.layerGroup(),
+    car:     L.layerGroup(),
+    frentes: L.layerGroup(),
+    risco:   L.layerGroup(),
+    hidro:   L.layerGroup(),
+    sat:     L.layerGroup(),
+    ml:      L.layerGroup()
+  };
+  if(map) Object.keys(LY).forEach(function(k){LY[k].addTo(map);});
+} catch(e) {
+  LY = {deter:_noopLayer,fogo:_noopLayer,ti:_noopLayer,uc:_noopLayer,car:_noopLayer,frentes:_noopLayer,risco:_noopLayer,hidro:_noopLayer,sat:_noopLayer,ml:_noopLayer};
+  console.warn('Leaflet layers não carregaram:', e);
+}
 
 var FA = ALERTAS.slice();
 
@@ -1168,6 +1497,7 @@ function renderFeedbackPanel(){
 }
 
 function rML(){
+  if(!map) return;
   LY.ml.clearLayers();
   var iconMap={
     DESMATAMENTO:       {sym:'▼',cor:'#FF1744'},
@@ -1235,6 +1565,7 @@ function rML(){
 }
 
 function rSat(){
+  if(!map) return;
   LY.sat.clearLayers();
   SAT_DATA.forEach(function(a){
     var cor = a.tipo==='DESMATAMENTO'?'#FF1744':
@@ -1277,6 +1608,7 @@ function rSat(){
 }
 
 function rHidro(){
+  if(!map) return;
   LY.hidro.clearLayers();
   ESTACOES_HIDRO.forEach(function(e){
     var cor = e.nivel==='CRITICO'?'#FF1744':e.nivel==='ALTERADO'?'#FF6D00':e.nivel==='MONITORAR'?'#4FC3F7':'#3DDC68';
@@ -1329,6 +1661,7 @@ function rHidro(){
 
 // ── LAYER: DETER ────────────────────────────────────────────────
 function rDeter(){
+  if(!map) return;
   LY.deter.clearLayers();
   FA.forEach(function(a){
     var c=cN(a.nivel_risco),sz=Math.min(15,5+a.area_ha/800);
@@ -1342,6 +1675,7 @@ function rDeter(){
 
 // ── LAYER: FOGO ─────────────────────────────────────────────────
 function rFogo(){
+  if(!map) return;
   LY.fogo.clearLayers();
   FC.forEach(function(f){
     var sz=Math.max(3,3+Math.min(f.frp/1200,1)*12),c=cFRP(f.frp),inTI=!!f.ti;
@@ -1355,10 +1689,11 @@ function rFogo(){
 
 // ── LAYER: TI ───────────────────────────────────────────────────
 function rTI(){
+  if(!map) return;
   LY.ti.clearLayers();
   TIS.forEach(function(ti){
     var c=ti.pressao==='CRITICA'?'#FF4444':'#FFB300';
-    L.circle([ti.lat,ti.lon],{radius:Math.sqrt(ti.area)*10,color:c,weight:1.8,dashArray:'7,5',fill:true,fillColor:c,fillOpacity:.06})
+    L.circle([ti.lat,ti.lon],{radius:Math.sqrt(ti.area*1e4/Math.PI),color:c,weight:1.8,dashArray:'7,5',fill:true,fillColor:c,fillOpacity:.06})
       .bindPopup('<div class="pt">TI: '+ti.nome+'</div><div class="pb"><b>Pressao:</b> <span style="color:'+c+'">'+ti.pressao+'</span><br><b>Area:</b> '+(ti.area/1000).toFixed(0)+'k ha<br><b>Estado:</b> '+ti.estado+'<br>Art.231 CF/88</div>',{maxWidth:190})
       .on('click',function(){showD(ti,'ti');})
       .addTo(LY.ti);
@@ -1368,9 +1703,10 @@ function rTI(){
 
 // ── LAYER: UC ───────────────────────────────────────────────────
 function rUC(){
+  if(!map) return;
   LY.uc.clearLayers();
   UCS.forEach(function(u){
-    L.circle([u.lat,u.lon],{radius:Math.sqrt(u.area)*8,color:'#2E8B2E',weight:1.3,dashArray:'5,4',fill:true,fillColor:'#2E8B2E',fillOpacity:.05})
+    L.circle([u.lat,u.lon],{radius:Math.sqrt(u.area*1e4/Math.PI)*.65,color:'#2E8B2E',weight:1.3,dashArray:'5,4',fill:true,fillColor:'#2E8B2E',fillOpacity:.05})
       .bindPopup('<div class="pt">UC: '+u.nome+'</div><div class="pb"><b>Cat:</b> '+u.cat+'<br><b>Area:</b> '+(u.area/1000).toFixed(0)+'k ha</div>',{maxWidth:170})
       .addTo(LY.uc);
   });
@@ -1378,6 +1714,7 @@ function rUC(){
 
 // ── LAYER: CAR ──────────────────────────────────────────────────
 function rCAR(){
+  if(!map) return;
   LY.car.clearLayers();
   REDES.forEach(function(r){
     var c=r.score>=.75?'#FF1744':'#FF6D00';
@@ -1391,9 +1728,12 @@ function rCAR(){
 
 // ── LAYER: FRENTES ──────────────────────────────────────────────
 function rFrentes(){
+  if(!map) return;
   LY.frentes.clearLayers();
   FRENTES.forEach(function(f){
+    // ── Ponto de INÍCIO do avanço (origem cartográfica da frente) ──
     L.marker([f.lat,f.lon],{icon:L.divIcon({html:'<div style="width:11px;height:11px;border-radius:50%;background:'+f.cor+';border:2px solid white;box-shadow:0 0 7px '+f.cor+'"></div>',iconSize:[11,11],iconAnchor:[5.5,5.5],className:''})}).addTo(LY.frentes);
+    // ── Vetor de avanço: origem → p90 (sólido) → p180 (tracejado) ──
     L.polyline([[f.lat,f.lon],[f.p90lat,f.p90lon]],{color:f.cor,weight:2.5,opacity:.9}).addTo(LY.frentes);
     L.circleMarker([f.p90lat,f.p90lon],{radius:6,color:f.cor,fillColor:f.cor,fillOpacity:.45,weight:2,dashArray:'3,2'}).addTo(LY.frentes);
     L.polyline([[f.p90lat,f.p90lon],[f.p180lat,f.p180lon]],{color:f.cor,weight:1.5,opacity:.45,dashArray:'6,5'}).addTo(LY.frentes);
@@ -1405,6 +1745,7 @@ function rFrentes(){
 
 // ── LAYER: RISCO ────────────────────────────────────────────────
 function rRisco(){
+  if(!map) return;
   LY.risco.clearLayers();
   RC.forEach(function(c){
     var al=Math.min(.48,c.s*.52),cl=c.s>=.85?'#CC0000':c.s>=.65?'#FF4400':c.s>=.45?'#FF8800':'#FFBB00';
@@ -1427,7 +1768,7 @@ function renderSB(){
       +(a.overlap_ti?'<div class="ati">TI: '+a.overlap_ti+'</div>':'')
       +'<div class="sb2"><div class="sf2f" style="width:'+(a.score*100)+'%;background:'+c+'"></div></div>'
       +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+'</div>';
-    d.onclick=function(){map.setView([a.lat,a.lon],8);showD(a,'a');document.querySelectorAll('.ac').forEach(function(x){x.classList.remove('sel');});d.classList.add('sel');};
+    d.onclick=function(){map&&map.setView([a.lat,a.lon],8);showD(a,'a');document.querySelectorAll('.ac').forEach(function(x){x.classList.remove('sel');});d.classList.add('sel');};
     al.appendChild(d);
   });
 
@@ -1440,7 +1781,7 @@ function renderSB(){
       +'<div class="ab"><b>'+Math.round(f.frp)+' MW</b> FRP · '+f.reg+'</div>'
       +'<div class="ati">Art.231 CF/88 · MPF+FUNAI</div>'
       +'<div class="sb2"><div class="sf2f" style="width:'+(Math.min(f.frp/1200*100,100))+'%;background:#FF4500"></div></div>';
-    d.onclick=function(){map.setView([f.lat,f.lon],9);};
+    d.onclick=function(){map&&map.setView([f.lat,f.lon],9);};
     fl.appendChild(d);
   });
 
@@ -1458,7 +1799,7 @@ function renderSB(){
       +'Pred 90d: '+e.pred_m3s.toLocaleString()+' m3/s</div>'
       +(e.tis.length?'<div class="ati">TIs: '+e.tis.join(', ')+'</div>':'')
       +'<div class="sb2"><div class="sf2f" style="width:'+(Math.min(e.mfdfa_dh/0.5*100,100))+'%;background:#4FC3F7"></div></div>';
-    d.onclick=function(){map.setView([e.lat,e.lon],7);};
+    d.onclick=function(){map&&map.setView([e.lat,e.lon],7);};
     hl.appendChild(d);
   });
 
@@ -1483,7 +1824,7 @@ function renderSB(){
       +(a.ti?'<div class="ati">TI: '+a.ti+'</div>':'')
       +'<div class="sb2"><div class="sf2f" style="width:'+(a.confianca*100)+'%;background:'+cor+'"></div></div>'
       +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+' · '+a.modo+'</div>';
-    d.onclick=function(){map.setView([a.lat,a.lon],11);};
+    d.onclick=function(){map&&map.setView([a.lat,a.lon],11);};
     ml.appendChild(d);
   });}
 
@@ -1498,7 +1839,7 @@ function renderSB(){
       +(a.ti?'<div class="ati">TI: '+a.ti+'</div>':'')
       +'<div class="sb2"><div class="sf2f" style="width:'+(a.confianca*100)+'%;background:'+cor+'"></div></div>'
       +'<div class="acrd">'+a.lat.toFixed(4)+', '+a.lon.toFixed(4)+'</div>';
-    d.onclick=function(){map.setView([a.lat,a.lon],10);};
+    d.onclick=function(){map&&map.setView([a.lat,a.lon],10);};
     sl.appendChild(d);
   });}
 
@@ -1558,9 +1899,11 @@ function showD(it,tp){
 // CHART PRODES
 // ================================================================
 function initChart(){
-  var ctx=document.getElementById('pc').getContext('2d');
-  var km=PRODES.map(function(d){return d.k;});
-  new Chart(ctx,{type:'bar',data:{labels:PRODES.map(function(d){return d.y;}),datasets:[{data:km,backgroundColor:km.map(function(k){return k>15000?'#FF174488':k>8000?'#FF6D0088':'#3DDC6888';}),borderColor:km.map(function(k){return k>15000?'#FF1744':k>8000?'#FF6D00':'#3DDC68';}),borderWidth:1,borderRadius:1}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#010C01',borderColor:'#0D2D0D',borderWidth:1,titleColor:'#3DDC68',bodyColor:'#C8E6C9',titleFont:{family:'monospace',size:7},bodyFont:{family:'monospace',size:7},callbacks:{title:function(i){return String(i[0].label);},body:function(i){return Number(i[0].raw).toLocaleString()+' km2';}}}},scales:{x:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}},y:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}}}}});
+  try {
+    var ctx=document.getElementById('pc').getContext('2d');
+    var km=PRODES.map(function(d){return d.k;});
+    new Chart(ctx,{type:'bar',data:{labels:PRODES.map(function(d){return d.y;}),datasets:[{data:km,backgroundColor:km.map(function(k){return k>15000?'#FF174488':k>8000?'#FF6D0088':'#3DDC6888';}),borderColor:km.map(function(k){return k>15000?'#FF1744':k>8000?'#FF6D00':'#3DDC68';}),borderWidth:1,borderRadius:1}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#010C01',borderColor:'#0D2D0D',borderWidth:1,titleColor:'#3DDC68',bodyColor:'#C8E6C9',titleFont:{family:'monospace',size:7},bodyFont:{family:'monospace',size:7},callbacks:{title:function(i){return String(i[0].label);},body:function(i){return Number(i[0].raw).toLocaleString()+' km2';}}}},scales:{x:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}},y:{ticks:{color:'#1B5E20',font:{family:'monospace',size:6}},grid:{color:'#0D2D0D'}}}}});
+  } catch(e) { console.warn('Chart.js PRODES não carregou:', e); }
 }
 
 // ================================================================
@@ -1568,7 +1911,7 @@ function initChart(){
 // ================================================================
 function tgl(n,b){
   b.classList.toggle('on');
-  if(map.hasLayer(LY[n]))map.removeLayer(LY[n]);else map.addLayer(LY[n]);
+  if(map && map.hasLayer(LY[n]))map.removeLayer(LY[n]);else if(map) map.addLayer(LY[n]);
   document.getElementById('frpb').style.display=document.getElementById('b-fogo').classList.contains('on')?'block':'none';
 }
 function showT(n,b){
@@ -1576,6 +1919,9 @@ function showT(n,b){
   document.querySelectorAll('.sp').forEach(function(p){p.classList.remove('on');});
   b.classList.add('on');
   document.getElementById('panel-'+n).classList.add('on');
+  // SVG renders already present at init; re-render on tab switch to refresh data selection
+  if(n==='vazamento') renderVazPanel();
+  if(n==='permanencia') renderPermPanel();
 }
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none';},2500);}
 function applyF(){
@@ -1698,7 +2044,7 @@ function abrirAI(){
   document.getElementById('ai-loading').style.display='none';
 }
 
-map.on('click',function(e){
+if(map) map.on('click',function(e){
   document.getElementById('ai-lat').value=e.latlng.lat.toFixed(4);
   document.getElementById('ai-lon').value=e.latlng.lng.toFixed(4);
   if(document.getElementById('ai-panel').style.display==='block'){
@@ -1861,20 +2207,542 @@ function mostrarResultadoIA(r){
 // ================================================================
 // INIT — ordem importa: dados já declarados no topo
 // ================================================================
-rHidro();
-rDeter();
-rTI();
-rUC();
-rCAR();
-rFrentes();
-rRisco();
-rFogo();
+if(map){
+  rHidro();
+  rDeter();
+  rTI();
+  rUC();
+  rCAR();
+  rFrentes();
+  rRisco();
+  rFogo();
+}
 renderSB();
 initChart();
 updClk();
 setInterval(updClk,1000);
 document.getElementById('frpb').style.display='block';
-toast('GAIA v2 · 8 layers · Queimadas + Hidro + Grilagem carregados');
+renderPoliticoPanel();
+renderCartorialPanel();
+
+// ── VAZAMENTO · LEAKAGE DETECTOR ────────────────────────────────────────────
+var VAZ_PROJETOS = [
+  { nome:"Candeias do Jamari", uf:"RO", lat:-8.80, lon:-63.69, area_ha:18400, beta:0.34, lambda:0.18,
+    belt_km:12.4,
+    anos:[2019,2020,2021,2022,2023,2024],
+    desm_proj:  [410, 320, 180,  90,  60,  42],   // ha desmatados dentro
+    desm_belt:  [180, 210, 290, 320, 280, 310],   // ha desmatados no belt
+    baseline_belt:[200,205,210,215,220,225] },     // baseline histórico
+  { nome:"São Félix do Xingu", uf:"PA", lat:-6.64, lon:-51.99, area_ha:9800, beta:0.34, lambda:0.18,
+    belt_km:9.8,
+    anos:[2019,2020,2021,2022,2023,2024],
+    desm_proj:  [620, 480, 290, 140,  80,  55],
+    desm_belt:  [210, 240, 310, 380, 350, 390],
+    baseline_belt:[230,235,240,245,250,255] },
+  { nome:"Alta Floresta", uf:"MT", lat:-9.88, lon:-56.09, area_ha:24700, beta:0.34, lambda:0.18,
+    belt_km:15.2,
+    anos:[2019,2020,2021,2022,2023,2024],
+    desm_proj:  [880, 690, 420, 210, 130,  95],
+    desm_belt:  [290, 330, 430, 510, 490, 540],
+    baseline_belt:[310,318,326,334,342,350] }
+];
+var VAZ_SEL = 0;
+var vazChart = null;
+
+function selVazProjeto(idx, btn){
+  VAZ_SEL = idx;
+  document.querySelectorAll('.vaz-proj-btn').forEach(function(b){
+    b.style.background='#1a1a2e'; b.style.borderColor='#374151'; b.style.color='#6B7280'; b.classList.remove('active');
+  });
+  btn.style.background='#A78BFA22'; btn.style.borderColor='#A78BFA66'; btn.style.color='#A78BFA'; btn.classList.add('active');
+  renderVazPanel();
+}
+
+function renderVazMapaSVG(p){
+  var svg = document.getElementById('vaz-mapa-svg');
+  if(!svg) return;
+  var cx=160, cy=115, rp=52, rb=rp+40; // projeto e belt radii
+  // Calcular limite externo do belt via β×exp(-dist)≈0.05
+  var distMax = Math.log(p.beta/0.05)/p.lambda; // km onde risco ≈ 5%
+  var beltLabel = distMax.toFixed(1);
+
+  var html = '';
+  // Zona externa (fundo)
+  html += '<rect x="0" y="0" width="320" height="220" fill="#0a0a1a" rx="4"/>';
+  // Gradiente radial para cinturão
+  html += '<defs>';
+  html += '<radialGradient id="beltGrad" cx="50%" cy="52%" r="50%">';
+  html += '<stop offset="0%" stop-color="#A78BFA" stop-opacity="0"/>';
+  html += '<stop offset="55%" stop-color="#A78BFA" stop-opacity="0"/>';
+  html += '<stop offset="65%" stop-color="#A78BFA" stop-opacity="0.15"/>';
+  html += '<stop offset="80%" stop-color="#A78BFA" stop-opacity="0.08"/>';
+  html += '<stop offset="100%" stop-color="#A78BFA" stop-opacity="0"/>';
+  html += '</radialGradient></defs>';
+  html += '<circle cx="'+cx+'" cy="'+cy+'" r="'+rb+'" fill="url(#beltGrad)"/>';
+  // Círculo do belt (limite externo)
+  html += '<circle cx="'+cx+'" cy="'+cy+'" r="'+(rb+5)+'" fill="none" stroke="#A78BFA" stroke-width="0.8" stroke-dasharray="4,3" opacity="0.5"/>';
+  // Área do projeto
+  html += '<circle cx="'+cx+'" cy="'+cy+'" r="'+rp+'" fill="#1e1040" stroke="#7C3AED" stroke-width="1.5"/>';
+  html += '<text x="'+cx+'" y="'+(cy-10)+'" text-anchor="middle" fill="#A78BFA" font-size="9" font-family="monospace">PROJETO REDD+</text>';
+  html += '<text x="'+cx+'" y="'+(cy+5)+'" text-anchor="middle" fill="#DDD6FE" font-size="8" font-family="monospace">'+p.area_ha.toLocaleString()+' ha</text>';
+  html += '<text x="'+cx+'" y="'+(cy+18)+'" text-anchor="middle" fill="#34D399" font-size="9" font-family="monospace">✔ Desm. Evitado</text>';
+
+  // ── Bearings cartográficos reais das 3 FRENTES mais próximas ──────────────
+  // bearing geográfico (0=N, 90=E) → ângulo SVG (0=direita/E, horário)
+  // svgAng = bearing_geo - 90
+  function _distKm(a1,o1,a2,o2){
+    var R=6371,dlat=(a2-a1)*Math.PI/180,dlon=(o2-o1)*Math.PI/180;
+    var s=Math.sin(dlat/2)*Math.sin(dlat/2)+Math.cos(a1*Math.PI/180)*Math.cos(a2*Math.PI/180)*Math.sin(dlon/2)*Math.sin(dlon/2);
+    return R*2*Math.atan2(Math.sqrt(s),Math.sqrt(1-s));
+  }
+  function _bearingSvg(a1,o1,a2,o2){
+    var dlon=(o2-o1)*Math.PI/180, la1=a1*Math.PI/180, la2=a2*Math.PI/180;
+    var y=Math.sin(dlon)*Math.cos(la2);
+    var x=Math.cos(la1)*Math.sin(la2)-Math.sin(la1)*Math.cos(la2)*Math.cos(dlon);
+    return Math.atan2(y,x)*180/Math.PI - 90; // geo bearing → SVG convention
+  }
+  // Ordenar FRENTES por distância ao projeto e pegar as 3 mais próximas
+  var _fSorted = (typeof FRENTES!=='undefined' && p.lat && p.lon)
+    ? FRENTES.slice().sort(function(a,b){return _distKm(p.lat,p.lon,a.lat,a.lon)-_distKm(p.lat,p.lon,b.lat,b.lon);})
+    : [];
+  var _top3 = _fSorted.slice(0,3);
+  // Fallback: ângulos genéricos se não houver dados geo
+  var angles = _top3.length===3
+    ? _top3.map(function(f){return _bearingSvg(p.lat,p.lon,f.lat,f.lon);})
+    : [-120,-30,60];
+  var fAngles = angles.map(function(a){return a+40;}); // focos ligeiramente deslocados
+
+  // Setas de pressão externa → dentro (3 setas, origens nas FRENTES reais)
+  angles.forEach(function(ang,i){
+    var rad=ang*Math.PI/180;
+    var x1=cx+Math.cos(rad)*(rb+14), y1=cy+Math.sin(rad)*(rb+14);
+    var x2=cx+Math.cos(rad)*(rp+8),  y2=cy+Math.sin(rad)*(rp+8);
+    var fLabel = _top3[i] ? _top3[i].nome : '';
+    html += '<defs><marker id="ar'+i+'" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#F87171"/></marker></defs>';
+    html += '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#F87171" stroke-width="1.5" marker-end="url(#ar'+i+')" opacity="0.7" stroke-dasharray="4,2"/>';
+    if(fLabel){
+      var lx=cx+Math.cos(rad)*(rb+22), ly=cy+Math.sin(rad)*(rb+22);
+      html += '<text x="'+lx+'" y="'+ly+'" text-anchor="middle" fill="#F8717188" font-size="6" font-family="monospace">'+fLabel+'</text>';
+    }
+  });
+
+  // Labels cinturão
+  html += '<text x="'+(cx)+'" y="'+(cy-rb-14)+'" text-anchor="middle" fill="#8B5CF6" font-size="8" font-family="monospace">LEAKAGE BELT</text>';
+  html += '<text x="'+(cx)+'" y="'+(cy-rb-5)+'" text-anchor="middle" fill="#6D28D9" font-size="7" font-family="monospace">β×exp(−λd)=0.05 → '+beltLabel+'km</text>';
+
+  // Focos de desmatamento no belt — posicionados entre os vetores de pressão
+  fAngles.forEach(function(a){
+    var rad=a*Math.PI/180, xf=cx+Math.cos(rad)*(rp+22), yf=cy+Math.sin(rad)*(rp+22);
+    html += '<circle cx="'+xf+'" cy="'+yf+'" r="4" fill="#EF4444" opacity="0.8"/>';
+    html += '<circle cx="'+xf+'" cy="'+yf+'" r="7" fill="none" stroke="#EF4444" stroke-width="0.6" opacity="0.4"/>';
+  });
+  html += '<text x="10" y="214" fill="#4B5563" font-size="7" font-family="monospace">● focos de vazamento</text>';
+  html += '<line x1="80" y1="211" x2="95" y2="211" stroke="#F87171" stroke-width="1" stroke-dasharray="3,2"/>';
+  html += '<text x="97" y="214" fill="#4B5563" font-size="7" font-family="monospace">pressão entrante</text>';
+
+  svg.innerHTML = html;
+}
+
+function renderVazChart(p){
+  var svg = document.getElementById('vaz-chart-svg');
+  if(!svg) return;
+  // SVG viewport: 380×200, padding: left=40, right=10, top=10, bottom=30
+  var PL=40, PR=10, PT=10, PB=30, W=380, H=200;
+  var cw=W-PL-PR, ch=H-PT-PB;
+  var allVals = p.desm_proj.concat(p.desm_belt, p.baseline_belt);
+  var vMin=0, vMax=Math.ceil(Math.max.apply(null,allVals)/100)*100;
+  function xPos(i){ return PL + i*(cw/(p.anos.length-1)); }
+  function yPos(v){ return PT + ch - (v-vMin)/(vMax-vMin)*ch; }
+  function makePoly(arr,col,dash,fill){
+    var pts = arr.map(function(v,i){ return xPos(i)+','+yPos(v); }).join(' ');
+    var r='';
+    if(fill){
+      var fp = 'M'+xPos(0)+','+yPos(0)+' ';
+      arr.forEach(function(v,i){ fp+=(i?'L':'')+xPos(i)+','+yPos(v)+' '; });
+      fp+='L'+xPos(arr.length-1)+','+(PT+ch)+' L'+xPos(0)+','+(PT+ch)+' Z';
+      r+='<path d="'+fp+'" fill="'+col+'" fill-opacity="0.08" stroke="none"/>';
+    }
+    r+='<polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="1.5"'+(dash?' stroke-dasharray="5,3"':'')+'/>';
+    arr.forEach(function(v,i){
+      r+='<circle cx="'+xPos(i)+'" cy="'+yPos(v)+'" r="2.5" fill="'+col+'"/>';
+    });
+    return r;
+  }
+  // Grid lines
+  var grid='', gridN=4;
+  for(var gi=0;gi<=gridN;gi++){
+    var gy=PT+ch*gi/gridN;
+    var gv=Math.round(vMax-(vMax-vMin)*gi/gridN);
+    grid+='<line x1="'+PL+'" y1="'+gy+'" x2="'+(W-PR)+'" y2="'+gy+'" stroke="#1F2937" stroke-width="0.8"/>';
+    grid+='<text x="'+(PL-4)+'" y="'+(gy+3)+'" text-anchor="end" font-size="8" fill="#6B7280">'+gv+'</text>';
+  }
+  // X labels
+  var xlbl='';
+  p.anos.forEach(function(yr,i){
+    xlbl+='<text x="'+xPos(i)+'" y="'+(PT+ch+18)+'" text-anchor="middle" font-size="8" fill="#6B7280">'+yr+'</text>';
+  });
+  // Legend
+  var leg='<text x="'+PL+'" y="8" font-size="8" fill="#34D399">▬ Projeto</text>';
+  leg+='<text x="'+(PL+70)+'" y="8" font-size="8" fill="#EF4444">▬ Belt</text>';
+  leg+='<text x="'+(PL+115)+'" y="8" font-size="8" fill="#A78BFA">╌ Baseline</text>';
+  svg.innerHTML = grid + makePoly(p.desm_proj,'#34D399',false,true)
+    + makePoly(p.desm_belt,'#EF4444',false,true)
+    + makePoly(p.baseline_belt,'#A78BFA',true,false)
+    + xlbl + leg;
+}
+
+function renderVazFormula(p){
+  var box = document.getElementById('vaz-formula-body');
+  if(!box) return;
+  var n = p.anos.length - 1; // último ano
+  var dObs = p.desm_belt[n];
+  var dBase = p.baseline_belt[n];
+  var dEvit = p.desm_proj[0] - p.desm_proj[n]; // quanto evitou vs. baseline inicial
+  var lf = (dObs - dBase) / dEvit;
+  var lfPct = (lf*100).toFixed(1);
+  var lfColor = lf < 0.2 ? '#34D399' : lf < 0.5 ? '#FBBF24' : '#EF4444';
+  var statusTxt = lf < 0.2 ? 'ELEGÍVEL · SEM AJUSTE' : lf < 0.5 ? 'VAZAMENTO PARCIAL · DESCONTO '+lfPct+'%' : 'VAZAMENTO SIGNIFICATIVO · AUDITORIA';
+
+  // Update KPIs
+  document.getElementById('vaz-k1').textContent = lfPct+'%';
+  document.getElementById('vaz-k1').style.color = lfColor;
+  document.getElementById('vaz-k2').textContent = p.belt_km+' km';
+  document.getElementById('vaz-k3').textContent = dEvit.toLocaleString()+' ha';
+  document.getElementById('vaz-k4').textContent = lf < 0.2 ? 'APROVADO' : lf < 0.5 ? 'DESCONTO' : 'REVISÃO';
+  document.getElementById('vaz-k4').style.color = lfColor;
+
+  box.innerHTML = [
+    '<div style="display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:4px;align-items:center;margin-bottom:10px">',
+    '  <div style="background:#1a1040;border:1px solid #7C3AED33;border-radius:4px;padding:8px;text-align:center">',
+    '    <div style="color:#EF4444;font-size:16px;font-weight:bold">'+dObs+' ha</div>',
+    '    <div style="color:#6B7280;font-size:9px">Δ Desm. Observado Belt</div><div style="color:#9CA3AF;font-size:8px">(ano '+p.anos[n]+')</div>',
+    '  </div>',
+    '  <div style="color:#A78BFA;font-size:18px">−</div>',
+    '  <div style="background:#1a1040;border:1px solid #7C3AED33;border-radius:4px;padding:8px;text-align:center">',
+    '    <div style="color:#A78BFA;font-size:16px;font-weight:bold">'+dBase+' ha</div>',
+    '    <div style="color:#6B7280;font-size:9px">Δ Linha de Base Belt</div><div style="color:#9CA3AF;font-size:8px">(baseline histórico)</div>',
+    '  </div>',
+    '  <div style="color:#A78BFA;font-size:18px">÷</div>',
+    '  <div style="background:#1a1040;border:1px solid #7C3AED33;border-radius:4px;padding:8px;text-align:center">',
+    '    <div style="color:#34D399;font-size:16px;font-weight:bold">'+dEvit+' ha</div>',
+    '    <div style="color:#6B7280;font-size:9px">Desm. Evitado Projeto</div><div style="color:#9CA3AF;font-size:8px">('+p.anos[0]+'→'+p.anos[n]+')</div>',
+    '  </div>',
+    '</div>',
+    '<div style="background:#'+( lf<0.2?'052e16':lf<0.5?'451a03':'450a0a')+';border:1px solid '+lfColor+'44;border-radius:4px;padding:8px;display:flex;align-items:center;gap:12px">',
+    '  <div style="font-size:28px;font-weight:bold;color:'+lfColor+'">'+lfPct+'%</div>',
+    '  <div>',
+    '    <div style="color:'+lfColor+';font-size:11px;font-weight:bold">LEAKAGE FACTOR = '+lf.toFixed(3)+'</div>',
+    '    <div style="color:#9CA3AF;font-size:9px">'+statusTxt+'</div>',
+    '    <div style="color:#6B7280;font-size:8px;margin-top:2px">VM0007/VM0015 Verra · fórmula: ('+dObs+'−'+dBase+') ÷ '+dEvit+' = '+lf.toFixed(3)+'</div>',
+    '  </div>',
+    '</div>'
+  ].join('');
+}
+
+function renderVazTable(p){
+  var tbl = document.getElementById('vaz-table');
+  if(!tbl) return;
+  var html = '<thead><tr>';
+  ['Ano','Desm. Projeto (ha)','Desm. Belt (ha)','Baseline Belt (ha)','Excesso Belt (ha)','Leakage Factor','Status'].forEach(function(h){
+    html += '<th style="color:#6B7280;font-size:9px;padding:3px 6px;border-bottom:1px solid #1F2937;text-align:right">'+h+'</th>';
+  });
+  html += '</tr></thead><tbody>';
+  p.anos.forEach(function(ano,i){
+    var exc = p.desm_belt[i] - p.baseline_belt[i];
+    var lf = exc / Math.max(1, p.desm_proj[0]-p.desm_proj[i]);
+    var cl = lf<0.2?'#34D399':lf<0.5?'#FBBF24':'#EF4444';
+    var st = lf<0.2?'✔ OK':lf<0.5?'⚠ PARCIAL':'✕ ELEVADO';
+    html += '<tr>';
+    html += '<td style="color:#9CA3AF;font-size:10px;padding:3px 6px;text-align:right">'+ano+'</td>';
+    html += '<td style="color:#34D399;font-size:10px;padding:3px 6px;text-align:right">'+p.desm_proj[i]+'</td>';
+    html += '<td style="color:#EF4444;font-size:10px;padding:3px 6px;text-align:right">'+p.desm_belt[i]+'</td>';
+    html += '<td style="color:#A78BFA;font-size:10px;padding:3px 6px;text-align:right">'+p.baseline_belt[i]+'</td>';
+    html += '<td style="color:'+(exc>0?'#EF4444':'#34D399')+';font-size:10px;padding:3px 6px;text-align:right">'+(exc>0?'+':'')+exc+'</td>';
+    html += '<td style="color:'+cl+';font-size:10px;padding:3px 6px;text-align:right">'+(lf*100).toFixed(1)+'%</td>';
+    html += '<td style="color:'+cl+';font-size:10px;padding:3px 6px;text-align:right">'+st+'</td>';
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  tbl.innerHTML = html;
+}
+
+function renderVazPanel(){
+  var p = VAZ_PROJETOS[VAZ_SEL];
+  renderVazMapaSVG(p);
+  renderVazChart(p);
+  renderVazFormula(p);
+  renderVazTable(p);
+}
+
+// ── PERMANÊNCIA · RISK SCORE ─────────────────────────────────────────────────
+var PERM_AREAS = [
+  { nome:'TI Karipuna', uf:'RO', area_ha:152000,
+    fogo:72,        // risco de fogo (FIRMS densidade + histórico) 0-100 (maior = mais risco)
+    pressao:65,     // pressão PRODES/Hurst H=0.818 projetada
+    politico:80,    // score político (parlamentares anti-TI na região)
+    fundiario:90,   // risco fundiário (CAR sobrepostos, grilagem confirmada)
+    distBuffer:55   // distância a áreas sem proteção formal (maior = mais risco)
+  },
+  { nome:'TI Kayapó', uf:'PA', area_ha:3284000,
+    fogo:45, pressao:38, politico:55, fundiario:42, distBuffer:30 },
+  { nome:'UC Juruena', uf:'MT', area_ha:1958000,
+    fogo:60, pressao:52, politico:68, fundiario:35, distBuffer:48 }
+];
+var PERM_SEL = 0;
+var permRadarChart = null;
+
+// Pesos Verra-inspirados para cada vetor (soma = 1.0)
+var PERM_PESOS = { fogo:0.25, pressao:0.25, politico:0.20, fundiario:0.20, distBuffer:0.10 };
+var PERM_LABELS = ['Risco de Fogo','Pressão PRODES','Risco Político','Risco Fundiário','Isolamento'];
+var PERM_COLORS = ['#F97316','#EF4444','#F87171','#FB923C','#FBBF24'];
+var PERM_ICONS  = ['🔥','📡','⚖️','📋','🗺️'];
+var PERM_FONTES = ['FIRMS/INPE','PRODES+Hurst','Score Político','CAR/CARTÓRIO','Buffer TI/UC'];
+
+function selPermArea(idx, btn){
+  PERM_SEL = idx;
+  document.querySelectorAll('.perm-area-btn').forEach(function(b){
+    b.style.background='#1a1a2e'; b.style.borderColor='#374151'; b.style.color='#6B7280'; b.classList.remove('active');
+  });
+  btn.style.background='#34D39922'; btn.style.borderColor='#34D39966'; btn.style.color='#34D399'; btn.classList.add('active');
+  renderPermPanel();
+}
+
+function calcPermScore(a){
+  return Math.round(
+    (100 - a.fogo)*PERM_PESOS.fogo +
+    (100 - a.pressao)*PERM_PESOS.pressao +
+    (100 - a.politico)*PERM_PESOS.politico +
+    (100 - a.fundiario)*PERM_PESOS.fundiario +
+    (100 - a.distBuffer)*PERM_PESOS.distBuffer
+  );
+}
+
+function renderPermGauge(score){
+  var svg = document.getElementById('perm-gauge-svg');
+  if(!svg) return;
+  var cx=150,cy=155,r=110,sw=18;
+  // Arco: de π (esquerda=0) até 0 (direita=100), sentido horário sobre a semicircunferência
+  // endAngle em radianos; ey usa -sin porque eixo Y do SVG é invertido
+  var endAngle = Math.PI - (score/100)*Math.PI;
+  var ex = cx + r*Math.cos(endAngle);
+  var ey = cy - r*Math.sin(endAngle);
+  var largeArc = score>50?1:0;
+  var color = score>=70?'#34D399':score>=45?'#FBBF24':'#EF4444';
+
+  // Fundo do arco (semicírculo completo, esquerda → direita, sweep=1 = cima)
+  var html='';
+  html+='<path d="M '+(cx-r)+','+cy+' A '+r+','+r+' 0 0,1 '+(cx+r)+','+cy+'" fill="none" stroke="#1F2937" stroke-width="'+sw+'" stroke-linecap="round"/>';
+  // Arco preenchido alinhado com pontos cartográficos
+  if(score>0){
+    html+='<path d="M '+(cx-r)+','+cy+' A '+r+','+r+' 0 '+largeArc+',1 '+ex+','+ey+'" fill="none" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round"/>';
+  }
+  // Score central
+  html+='<text x="'+cx+'" y="'+(cy-16)+'" text-anchor="middle" fill="'+color+'" font-size="38" font-family="monospace" font-weight="bold">'+score+'</text>';
+  html+='<text x="'+cx+'" y="'+(cy)+'" text-anchor="middle" fill="#6B7280" font-size="11" font-family="monospace">/100</text>';
+  // Rótulos min/max
+  html+='<text x="'+(cx-r-4)+'" y="'+(cy+14)+'" text-anchor="end" fill="#4B5563" font-size="9" font-family="monospace">0</text>';
+  html+='<text x="'+(cx+r+4)+'" y="'+(cy+14)+'" text-anchor="start" fill="#4B5563" font-size="9" font-family="monospace">100</text>';
+  // Zonas — posições calculadas sobre o arco (ângulos 135°, 90°, 45°)
+  // x = cx + r*cos(θ), y = cy - r*sin(θ)  (eixo Y invertido no SVG)
+  var aA=135*Math.PI/180, aM=90*Math.PI/180, aB=45*Math.PI/180;
+  var lAx=cx+r*Math.cos(aA), lAy=cy-r*Math.sin(aA);
+  var lMx=cx+r*Math.cos(aM), lMy=cy-r*Math.sin(aM);
+  var lBx=cx+r*Math.cos(aB), lBy=cy-r*Math.sin(aB);
+  html+='<text x="'+lAx+'" y="'+(lAy-6)+'" text-anchor="middle" fill="#EF444466" font-size="8">ALTO</text>';
+  html+='<text x="'+lMx+'" y="'+(lMy-6)+'" text-anchor="middle" fill="#FBBF2466" font-size="8">MÉDIO</text>';
+  html+='<text x="'+lBx+'" y="'+(lBy-6)+'" text-anchor="middle" fill="#34D39966" font-size="8">BAIXO</text>';
+  svg.innerHTML = html;
+
+  var label = document.getElementById('perm-gauge-label');
+  if(label){
+    var cl = score>=70?'RISCO BAIXO · PERMANÊNCIA ALTA':score>=45?'RISCO MODERADO · MONITORAMENTO CONTÍNUO':'RISCO ELEVADO · BUFFER ADICIONAL VERRA';
+    label.textContent = cl; label.style.color=color;
+  }
+}
+
+function renderPermRadar(a){
+  var svg = document.getElementById('perm-radar-svg');
+  if(!svg) return;
+  // SVG viewport 280x260, center at (140,130), radius=90
+  var cx=140, cy=130, R=90, N=5;
+  var vals = [100-a.fogo, 100-a.pressao, 100-a.politico, 100-a.fundiario, 100-a.distBuffer];
+  var shortLabels = ['🔥Fogo','📡Pressão','🏛Político','📋Fundiário','🌿Buffer'];
+  // angles: start from top (-π/2), go clockwise
+  function ang(i){ return -Math.PI/2 + i*(2*Math.PI/N); }
+  function ax(i,r){ return cx + r*Math.cos(ang(i)); }
+  function ay(i,r){ return cy + r*Math.sin(ang(i)); }
+  var out='';
+  // Background rings
+  [20,40,60,80,100].forEach(function(pct){
+    var r=R*pct/100;
+    var pts=[];
+    for(var i=0;i<N;i++) pts.push(ax(i,r)+','+ay(i,r));
+    out+='<polygon points="'+pts.join(' ')+'" fill="none" stroke="#1F2937" stroke-width="0.7"/>';
+    out+='<text x="'+(cx+3)+'" y="'+(cy-r+3)+'" font-size="7" fill="#374151">'+pct+'</text>';
+  });
+  // Axis lines
+  for(var i=0;i<N;i++){
+    out+='<line x1="'+cx+'" y1="'+cy+'" x2="'+ax(i,R)+'" y2="'+ay(i,R)+'" stroke="#1F2937" stroke-width="0.7"/>';
+  }
+  // Data polygon
+  var dpts=vals.map(function(v,i){ return ax(i,R*v/100)+','+ay(i,R*v/100); });
+  out+='<polygon points="'+dpts.join(' ')+'" fill="#34D399" fill-opacity="0.18" stroke="#34D399" stroke-width="1.8"/>';
+  // Data points
+  vals.forEach(function(v,i){
+    var px=ax(i,R*v/100), py=ay(i,R*v/100);
+    out+='<circle cx="'+px+'" cy="'+py+'" r="3" fill="#34D399"/>';
+    out+='<text x="'+px+'" y="'+(py-5)+'" text-anchor="middle" font-size="8" fill="#34D399">'+v+'</text>';
+  });
+  // Labels
+  shortLabels.forEach(function(lbl,i){
+    var lx=ax(i,R+16), ly=ay(i,R+16);
+    out+='<text x="'+lx+'" y="'+ly+'" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#9CA3AF">'+lbl+'</text>';
+  });
+  svg.innerHTML = out;
+}
+
+function renderPermVetores(a){
+  var grid = document.getElementById('perm-vetores-grid');
+  if(!grid) return;
+  var chaves = ['fogo','pressao','politico','fundiario','distBuffer'];
+  var html = '';
+  chaves.forEach(function(k,i){
+    var risco = a[k];
+    var seg = 100-risco;
+    var cor = seg>=60?'#34D399':seg>=40?'#FBBF24':'#EF4444';
+    var bglabel = seg>=60?'BAIXO':seg>=40?'MÉDIO':'ELEVADO';
+    html += '<div style="background:#0d0d1a;border:1px solid '+cor+'33;border-radius:4px;padding:8px;text-align:center">';
+    html += '<div style="font-size:16px">'+PERM_ICONS[i]+'</div>';
+    html += '<div style="color:'+cor+';font-size:16px;font-weight:bold;margin:2px 0">'+seg+'</div>';
+    html += '<div style="color:#9CA3AF;font-size:8px;line-height:1.3">'+PERM_LABELS[i]+'</div>';
+    html += '<div style="margin-top:3px;background:'+cor+'33;border-radius:2px;padding:1px 4px;font-size:8px;color:'+cor+'">'+bglabel+'</div>';
+    html += '<div style="color:#4B5563;font-size:7px;margin-top:2px">'+PERM_FONTES[i]+'</div>';
+    html += '</div>';
+  });
+  grid.innerHTML = html;
+}
+
+function renderPermRecomendacao(score, a){
+  var box = document.getElementById('perm-recomendacao');
+  if(!box) return;
+  var color = score>=70?'#34D399':score>=45?'#FBBF24':'#EF4444';
+  var bufferPct = score>=70?'3%':score>=45?'10%':'20%';
+  var bufferDesc = score>=70?'Buffer mínimo padrão Verra (3%)':score>=45?'Buffer moderado VM0007 (10%)':'Buffer máximo — risco elevado (20%)';
+  var credBase = Math.round(a.area_ha * 4.2); // ~4.2 tCO2e/ha estimado
+  var credLiq = Math.round(credBase * (1 - parseFloat(bufferPct)/100));
+  var status = score>=70?'ELEGÍVEL PARA EMISSÃO':score>=45?'REVISÃO PERIÓDICA':'AUDITORIA MANDATÓRIA';
+
+  // Update header KPIs
+  document.getElementById('perm-score-total').textContent = score;
+  document.getElementById('perm-score-total').style.color = color;
+  document.getElementById('perm-classe').textContent = score>=70?'BAIXO':score>=45?'MODERADO':'ELEVADO';
+  document.getElementById('perm-classe').style.color = color;
+  document.getElementById('perm-buffer').textContent = bufferPct;
+  document.getElementById('perm-creditos').textContent = (credLiq/1000).toFixed(1)+'k tCO₂e';
+
+  box.innerHTML = [
+    '<div class="st" style="color:#34D399;margin-bottom:6px">// RECOMENDAÇÃO VERRA · BUFFER DE PERMANÊNCIA</div>',
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">',
+    '  <div style="background:#052e16;border:1px solid '+color+'44;border-radius:4px;padding:8px">',
+    '    <div style="color:'+color+';font-size:11px;font-weight:bold">Buffer Requerido</div>',
+    '    <div style="color:#D1FAE5;font-size:20px;font-weight:bold">'+bufferPct+'</div>',
+    '    <div style="color:#6B7280;font-size:9px">'+bufferDesc+'</div>',
+    '  </div>',
+    '  <div style="background:#052e16;border:1px solid '+color+'44;border-radius:4px;padding:8px">',
+    '    <div style="color:'+color+';font-size:11px;font-weight:bold">Créditos Brutos</div>',
+    '    <div style="color:#D1FAE5;font-size:20px;font-weight:bold">'+(credBase/1000).toFixed(1)+'k</div>',
+    '    <div style="color:#6B7280;font-size:9px">tCO₂e · estimativa ~4.2 t/ha</div>',
+    '  </div>',
+    '  <div style="background:#052e16;border:1px solid '+color+'44;border-radius:4px;padding:8px">',
+    '    <div style="color:'+color+';font-size:11px;font-weight:bold">Créditos Líquidos</div>',
+    '    <div style="color:#D1FAE5;font-size:20px;font-weight:bold">'+(credLiq/1000).toFixed(1)+'k</div>',
+    '    <div style="color:#6B7280;font-size:9px">tCO₂e · após dedução buffer</div>',
+    '  </div>',
+    '</div>',
+    '<div style="margin-top:6px;padding:6px;background:#0a1628;border-left:3px solid '+color+';font-size:9px;color:#9CA3AF">',
+    '  Score '+score+'/100 → Vetores críticos: ',
+    (a.fundiario>=70?'<span style="color:#EF4444">⚠ Risco Fundiário ('+a.fundiario+')</span> ':''),
+    (a.politico>=70?'<span style="color:#F87171">⚠ Risco Político ('+a.politico+')</span> ':''),
+    (a.fogo>=70?'<span style="color:#F97316">⚠ Fogo ('+a.fogo+')</span> ':''),
+    '· Fonte: FIRMS+PRODES+INPE+CARTÓRIO+Score Político GAIA',
+    '</div>'
+  ].join('');
+}
+
+function renderPermPanel(){
+  var a = PERM_AREAS[PERM_SEL];
+  var score = calcPermScore(a);
+  renderPermGauge(score);
+  renderPermRadar(a);
+  renderPermVetores(a);
+  renderPermRecomendacao(score, a);
+}
+
+// Pré-renderiza TODOS os elementos dos novos painéis (SVG puro — funciona em display:none)
+renderVazMapaSVG(VAZ_PROJETOS[0]);
+renderVazFormula(VAZ_PROJETOS[0]);
+renderVazTable(VAZ_PROJETOS[0]);
+renderVazChart(VAZ_PROJETOS[0]);
+(function(){var a=PERM_AREAS[0];var s=calcPermScore(a);renderPermGauge(s);renderPermRadar(a);renderPermVetores(a);renderPermRecomendacao(s,a);})();
+toast('GAIA v15 · cartorial_engine · lavagem fundiária carregada');
+
+// ══════════════════════════════════════════════════════════════════════
+// CONEXÃO API · envmon V14
+// Busca dados reais/sandbox do backend e atualiza variáveis globais.
+// Fallback: continua com dados hardcoded se API indisponível.
+// Configurar base URL via: localStorage.setItem('gaia_api','http://localhost:8080')
+// ou via meta tag: <meta name="api-base" content="http://seu-servidor:8080">
+// ══════════════════════════════════════════════════════════════════════
+(function connectAPI(){
+  // Ordem de prioridade para descobrir a base URL da API:
+  // 1. <meta name="api-base" content="...">  — injetada pelo servidor ao servir o HTML
+  // 2. <body data-api="...">                 — alternativa via atributo
+  // 3. localStorage.gaia_api               — configuração manual do usuário
+  // 4. window.location.origin              — auto-detecção quando servido pelo FastAPI
+  //    (descartado se for file:// ou about:)
+  var base = (document.querySelector('meta[name="api-base"]') || {}).content
+           || document.body.getAttribute('data-api')
+           || (function(){try{return localStorage.getItem('gaia_api');}catch(e){return null;}}())
+           || (location.protocol.startsWith('http') ? location.origin : '')
+           || '';
+  if (!base) return; // protocolo file:// → mantém fallback hardcoded
+
+  var url = base.replace(/\/$/, '') + '/api/dashboard/data?sandbox=true';
+
+  function applyData(d){
+    if (d.PRODES && d.PRODES.length){PRODES=d.PRODES;if(typeof initChart==='function')initChart();}
+    if (d.TIS    && d.TIS.length)   {TIS=d.TIS;    if(map&&typeof rTI==='function')rTI();}
+    if (d.UCS    && d.UCS.length)   {UCS=d.UCS;    if(map&&typeof rUC==='function')rUC();}
+    if (d.FRENTES&& d.FRENTES.length){FRENTES=d.FRENTES;if(map&&typeof rFrentes==='function')rFrentes();}
+    if (d.ALERTAS&& d.ALERTAS.length){ALERTAS=d.ALERTAS;if(map&&typeof rDeter==='function')rDeter();}
+    if (d.REDES  && d.REDES.length) {REDES=d.REDES;if(map&&typeof rCAR==='function')rCAR();}
+    if (d.ESTACOES_HIDRO && d.ESTACOES_HIDRO.length){
+      ESTACOES_HIDRO=d.ESTACOES_HIDRO;if(map&&typeof rHidro==='function')rHidro();}
+    if (d.FEEDBACK_STATS && d.FEEDBACK_STATS.total!==undefined){
+      FEEDBACK_STATS=d.FEEDBACK_STATS;if(typeof renderFeedbackPanel==='function')renderFeedbackPanel();}
+    if (d.ML_ALERTAS && d.ML_ALERTAS.length){
+      ML_ALERTAS=d.ML_ALERTAS;if(typeof rML==='function')rML();}
+    if (d.ML_STATUS)  ML_STATUS=d.ML_STATUS;
+    if (d.SAT_DATA && d.SAT_DATA.length){
+      SAT_DATA=d.SAT_DATA;if(typeof rSat==='function')rSat();}
+    if (d.POL_STATS){
+      POL_STATS=d.POL_STATS;
+      if(d.POL_TOP)  POL_TOP=d.POL_TOP;
+      if(d.POL_REDES)POL_REDES=d.POL_REDES;
+      if(typeof renderPoliticoPanel==='function')renderPoliticoPanel();}
+    if (d.FC && d.FC.length){FC=d.FC;if(map&&typeof rFogo==='function')rFogo();}
+    // CAR_CADEIAS: null no payload → mantém fallback hardcoded
+    toast('✓ GAIA \xb7 API conectada \xb7 dados atualizados');
+    console.info('[GAIA] Dados carregados da API:', base);
+  }
+
+  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (ctrl) setTimeout(function(){ctrl.abort();}, 8000);
+  fetch(url, ctrl ? {signal: ctrl.signal} : {})
+    .then(function(r){return r.ok ? r.json() : Promise.reject('HTTP '+r.status);})
+    .then(applyData)
+    .catch(function(e){console.warn('[GAIA] API indisponível, usando fallback:', e);});
+})();
 </script>
-</body>
-</html>
+
+</body></html>

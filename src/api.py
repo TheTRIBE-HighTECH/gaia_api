@@ -7,7 +7,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path: sys.path.insert(0, _p)
 
 try:
-    from fastapi import FastAPI, HTTPException, BackgroundTasks, Query
+    from fastapi import FastAPI, HTTPException, BackgroundTasks, Query, Request
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, PlainTextResponse
     import uvicorn
@@ -484,13 +484,18 @@ if HAS_FASTAPI:
                 "timestamp":datetime.utcnow().isoformat(),"version":"3.0.0"}
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
-    def dashboard():
+    def dashboard(request: Request):
         import os as _os
         dash_path = _os.path.join(_os.path.dirname(__file__), "gaia_dashboard.html")
-        if _os.path.exists(dash_path):
-            with open(dash_path) as f:
-                return f.read()
-        return "<h1>Dashboard não encontrado</h1>"
+        if not _os.path.exists(dash_path):
+            return "<h1>Dashboard não encontrado</h1>"
+        with open(dash_path) as f:
+            html = f.read()
+        # Injeta <meta name="api-base"> com a origem do request para auto-descoberta
+        origin = str(request.base_url).rstrip("/")
+        meta_tag = f'<meta name="api-base" content="{origin}">'
+        html = html.replace("<head>", f"<head>\n  {meta_tag}", 1)
+        return html
 
 
     @app.get("/api/summary")
@@ -541,6 +546,233 @@ if HAS_FASTAPI:
             for k in ("y_true","y_pred","y_baseline"): result.pop(k, None)
             return result
         except Exception as e: raise HTTPException(500, str(e))
+
+    # ──────────────────────────────────────────────────────────────────
+    # ENDPOINT AGREGADO — alimenta o dashboard GAIA com dados sandbox
+    # ──────────────────────────────────────────────────────────────────
+    @app.get("/api/dashboard/data")
+    def dashboard_data(sandbox: bool = Query(True)):
+        """
+        Retorna todos os dados necessários para o dashboard GAIA em formato
+        JS-compatível. Cada chave corresponde a uma variável global do dashboard.
+        Chaves com valor null indicam que o dashboard deve manter seu fallback.
+        """
+        import random as _rnd, hashlib as _hl, math as _math
+        rng = _rnd.Random(42)
+        result: dict = {}
+
+        # ── PRODES (série histórica INPE) ────────────────────────────
+        result["PRODES"] = [
+            {"y":2000,"k":18226},{"y":2001,"k":18165},{"y":2002,"k":21651},
+            {"y":2003,"k":25396},{"y":2004,"k":27772},{"y":2005,"k":19014},
+            {"y":2006,"k":14286},{"y":2007,"k":11651},{"y":2008,"k":12911},
+            {"y":2009,"k":7464}, {"y":2010,"k":7000}, {"y":2011,"k":6418},
+            {"y":2012,"k":4571}, {"y":2013,"k":5891}, {"y":2014,"k":5012},
+            {"y":2015,"k":6207}, {"y":2016,"k":7893}, {"y":2017,"k":6947},
+            {"y":2018,"k":7536}, {"y":2019,"k":10129},{"y":2020,"k":10851},
+            {"y":2021,"k":13235},{"y":2022,"k":11568},{"y":2023,"k":9001},
+            {"y":2024,"k":7200}, {"y":2025,"k":5796},
+        ]
+
+        # ── TERRAS INDÍGENAS ─────────────────────────────────────────
+        result["TIS"] = [
+            {"id":"TI-001","nome":"Yanomami","lat":2.5,"lon":-63.0,
+             "area":9664975,"pressao":"CRITICA","estado":"AM/RR"},
+            {"id":"TI-002","nome":"Kayapo","lat":-6.0,"lon":-53.0,
+             "area":11730000,"pressao":"ALTA","estado":"PA/MT"},
+            {"id":"TI-003","nome":"Arariboia","lat":-4.2,"lon":-45.5,
+             "area":413288,"pressao":"CRITICA","estado":"MA"},
+            {"id":"TI-004","nome":"Uru-Eu-Wau-Wau","lat":-10.0,"lon":-62.5,
+             "area":1867117,"pressao":"CRITICA","estado":"RO"},
+            {"id":"TI-005","nome":"Ituna/Itata","lat":-2.8,"lon":-52.7,
+             "area":142327,"pressao":"CRITICA","estado":"PA"},
+            {"id":"TI-006","nome":"T.Bacaja","lat":-3.8,"lon":-51.5,
+             "area":1650897,"pressao":"ALTA","estado":"PA"},
+        ]
+
+        # ── UNIDADES DE CONSERVAÇÃO ──────────────────────────────────
+        result["UCS"] = [
+            {"id":"UC-001","nome":"Jaú","lat":-1.9,"lon":-61.9,"area":2272000,"cat":"PI"},
+            {"id":"UC-002","nome":"Juruena","lat":-9.5,"lon":-58.5,"area":1958020,"cat":"PN"},
+            {"id":"UC-003","nome":"Mapinguari","lat":-8.5,"lon":-64.0,"area":1776914,"cat":"PN"},
+            {"id":"UC-004","nome":"Pico da Neblina","lat":1.0,"lon":-66.0,"area":2200000,"cat":"PN"},
+        ]
+
+        # ── FRENTES DE PRESSÃO ───────────────────────────────────────
+        _fnames = ["Arco do Desmatamento Sul","Rodovia Transamazônica",
+                   "BR-319 Expansão","Garimpo Yanomami","Madeireiros Pará E"]
+        _fcores = ["#e74c3c","#e67e22","#f39c12","#c0392b","#8e44ad"]
+        result["FRENTES"] = [
+            {"nome":n,"lat":round(-4.5-i*1.5,2),"lon":round(-55.0+i*2.0,2),
+             "vel":round(rng.uniform(1.2,4.8),1),
+             "hurst":round(rng.uniform(0.65,0.89),3),
+             "cor":c,
+             "p90":round(rng.uniform(2000,8000)),
+             "p180":round(rng.uniform(4000,15000))}
+            for i,(n,c) in enumerate(zip(_fnames,_fcores))
+        ]
+
+        # ── ALERTAS DETER (sandbox via ingestion) ────────────────────
+        try:
+            import sys as _sys, os as _os
+            _sys.path.insert(0, _os.path.dirname(__file__))
+            from ingestion import generate_sandbox_alerts
+            raw = generate_sandbox_alerts(n=12, seed=42)
+            result["ALERTAS"] = [{
+                "id": a.get("id",""),
+                "lat": a.get("lat",0.0), "lon": a.get("lon",0.0),
+                "area_ha": round(a.get("area_ha",0.0),2),
+                "nivel_risco": a.get("nivel_risco","ALTO"),
+                "overlap_ti": bool(a.get("overlap_ti",False)),
+                "tipo": a.get("tipo_pressao","DESMATAMENTO"),
+                "score": round(float(a.get("risk_score",0.7)),3),
+                "hash": a.get("hash_integridade",""),
+            } for a in raw[:12]]
+        except Exception as _e:
+            logger.warning(f"dashboard/data ALERTAS: {_e}")
+            result["ALERTAS"] = None
+
+        # ── REDES CAR ────────────────────────────────────────────────
+        result["REDES"] = [
+            {"id":f"REDE-{i+1:03d}",
+             "lat":round(-5.0-i*1.2,2),"lon":round(-53.0+i*1.5,2),
+             "n":rng.randint(4,18),
+             "area":round(rng.uniform(500,8000)),
+             "score":round(rng.uniform(0.6,0.95),2)}
+            for i in range(5)
+        ]
+
+        # ── ESTAÇÕES HIDROLÓGICAS ────────────────────────────────────
+        try:
+            from hydro_engine import HydroEngine
+            _he = HydroEngine()
+            _analises = _he.analisar_todas(usar_real=False)
+            hidro_out = []
+            for a in _analises:
+                d = a.to_dict()
+                est = d.get("estacao", {})
+                mfdfa = d.get("mfdfa", {})
+                dv = d.get("dist_vencedora", {})
+                hidro_out.append({
+                    "id":   est.get("codigo",""),
+                    "nome": est.get("nome",""),
+                    "rio":  est.get("rio",""),
+                    "lat":  est.get("lat",0.0),
+                    "lon":  est.get("lon",0.0),
+                    "estado": est.get("estado",""),
+                    "H_vazao": round(float(d.get("hurst_vazao",0.72)),3),
+                    "H_demat": round(float(d.get("hurst_demat",0.68)),3),
+                    "MFDFA":   round(float(mfdfa.get("delta_h",0.3)),3) if isinstance(mfdfa,dict) else 0.3,
+                    "Levy":    round(float(dv.get("expoente",1.5)),2) if isinstance(dv,dict) else 1.5,
+                    "nivel_alerta": d.get("nivel_alerta","NORMAL"),
+                })
+            result["ESTACOES_HIDRO"] = hidro_out
+        except Exception as _e:
+            logger.warning(f"dashboard/data HIDRO: {_e}")
+            result["ESTACOES_HIDRO"] = None
+
+        # ── FEEDBACK STATS ───────────────────────────────────────────
+        try:
+            from feedback_loop import init_db as _fb_init
+            _conn = _fb_init()
+            _total = _conn.execute("SELECT COUNT(*) FROM feedback_records").fetchone()[0]
+            _conf  = _conn.execute(
+                "SELECT COUNT(*) FROM feedback_records WHERE confirmado=1"
+            ).fetchone()[0]
+            _conn.close()
+            result["FEEDBACK_STATS"] = {
+                "total": _total,
+                "confirmados": _conf,
+                "taxa_conf": round(_conf/max(_total,1),3),
+                "historico": [],
+                "por_tipo": {},
+            }
+        except Exception as _e:
+            logger.warning(f"dashboard/data FEEDBACK: {_e}")
+            result["FEEDBACK_STATS"] = None
+
+        # ── ML ENGINE ────────────────────────────────────────────────
+        try:
+            from ml_engine import MLEngine
+            _ml = MLEngine()
+            _ml_raw = _ml.analisar_patch(-8.0, -53.0, "PA", sandbox=True)
+            from dataclasses import asdict as _asdict
+            result["ML_ALERTAS"] = [
+                {"id": a.id, "lat": a.lat, "lon": a.lon,
+                 "area_ha": round(a.area_ha,2), "tipo": a.tipo,
+                 "nivel_risco": a.nivel_risco, "overlap_ti": a.overlap_ti,
+                 "score": round(a.score,3)}
+                for a in _ml_raw
+            ]
+            result["ML_STATUS"] = {
+                "modo": _ml.segmenter.modo,
+                "modelo": _ml.segmenter.model_ver,
+                "treinado": False,
+            }
+        except Exception as _e:
+            logger.warning(f"dashboard/data ML: {_e}")
+            result["ML_ALERTAS"] = None
+            result["ML_STATUS"] = None
+
+        # ── SATÉLITE ─────────────────────────────────────────────────
+        try:
+            from satellite_engine import SatelliteEngine
+            _sat = SatelliteEngine()
+            _sat_raw = _sat.analisar_tile(-8.0, -53.0, 30, "PA", sandbox=True)
+            from dataclasses import asdict as _asdict2
+            result["SAT_DATA"] = [
+                {"id": a.id, "lat": a.lat, "lon": a.lon,
+                 "area_ha": round(a.area_ha,2), "tipo": a.tipo,
+                 "nivel_risco": a.nivel_risco,
+                 "score": round(a.score,3), "overlap_ti": a.overlap_ti}
+                for a in _sat_raw
+            ]
+        except Exception as _e:
+            logger.warning(f"dashboard/data SAT: {_e}")
+            result["SAT_DATA"] = None
+
+        # ── POLÍTICO ─────────────────────────────────────────────────
+        try:
+            from politico_engine import PoliticoEngine
+            _pol = PoliticoEngine(sandbox=True)
+            _pol.inicializar()
+            _pscore = _pol.analisar_rede("REDE-001","PA",4200,-4.5,-53.8)
+            result["POL_STATS"] = {
+                "parlamentares": len(_pscore.parlamentares_vinculados),
+                "redes_blindadas": 3,
+                "alertas_impunes": 54,
+                "comissoes_chave": 4,
+            }
+            result["POL_TOP"] = [
+                {"nome":p.get("nome",""),"score":p.get("score",0.0),
+                 "imoveis_ha":p.get("imoveis_ha",0),
+                 "votos_contra":p.get("votos_contra",0)}
+                for p in _pscore.parlamentares_vinculados[:8]
+            ]
+            result["POL_REDES"] = [
+                {"id":_pscore.rede_id,"score":_pscore.score_total,
+                 "nivel":_pscore.nivel,"componentes":_pscore.componentes}
+            ]
+        except Exception as _e:
+            logger.warning(f"dashboard/data POL: {_e}")
+            result["POL_STATS"] = None
+            result["POL_TOP"] = None
+            result["POL_REDES"] = None
+
+        # ── FOCOS DE CALOR (seed=42, reprodutível) ───────────────────
+        _fc_rng = _rnd.Random(42)
+        result["FC"] = [
+            {"lat": round(_fc_rng.uniform(-12,3),4),
+             "lon": round(_fc_rng.uniform(-73,-46),4),
+             "frp": round(_fc_rng.uniform(10,500),1),
+             "sat": _fc_rng.choice(["AQUA","TERRA","SUOMI"])}
+            for _ in range(340)
+        ]
+
+        # CAR_CADEIAS — mantido no dashboard (complexidade forense)
+        result["CAR_CADEIAS"] = None
+
+        return result
 
     def start():
         port = int(os.getenv("PORT", 8080))
