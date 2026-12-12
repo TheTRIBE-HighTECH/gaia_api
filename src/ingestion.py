@@ -169,7 +169,7 @@ def _area_ha(properties, geometry):
     if hectares is not None:
         area = float(hectares)
     else:
-        square_km = _value(properties, ("areakm", "areakm2", "area_km2"))
+        square_km = _value(properties, ("areakm", "areakm2", "area_km2", "area_km"))
         if square_km is not None:
             area = float(square_km) * 100
         elif geometry.geom_type == "Point":
@@ -216,20 +216,25 @@ def parse_geojson_features(features, source):
             if not (-180 <= min_lon <= max_lon <= 180 and -90 <= min_lat <= max_lat <= 90):
                 raise ValueError("Geometria fora de WGS84")
             repaired = not geometry.is_valid
+            overlap_method = OVERLAP_METHOD
             if repaired:
+                original = geometry
                 geometry = make_valid(geometry)
                 if geometry.geom_type == "GeometryCollection":
                     geometry = union_all([
                         part for part in geometry.geoms if part.geom_type in ("Polygon", "MultiPolygon")
                     ])
                 if geometry.geom_type not in ("Polygon", "MultiPolygon") or geometry.is_empty:
-                    raise ValueError("Geometria sem superfície reparável")
+                    if source != PRODES_SOURCE or _value(properties, ("area_km",)) is None:
+                        raise ValueError("Geometria sem superfície reparável")
+                    geometry = original.envelope.centroid
+                    overlap_method = "indisponivel_sem_superficie"
 
             center = geometry.centroid
             area = _area_ha(properties, geometry)
             when = _alert_date(properties, source)
-            ti = _overlap(geometry, TERRAS_INDIGENAS)
-            uc = _overlap(geometry, UCS)
+            ti = _overlap(geometry, TERRAS_INDIGENAS) if overlap_method == OVERLAP_METHOD else None
+            uc = _overlap(geometry, UCS) if overlap_method == OVERLAP_METHOD else None
             kind = str(_value(properties, ("classname", "class_name", "tipo"), ""))
             month = int(when[5:7]) if len(when) == 10 else None
             risk = _risk(area, ti, uc, kind, month)
@@ -237,7 +242,7 @@ def parse_geojson_features(features, source):
                 "alert_date": when,
                 "lon": round(center.x, 6),
                 "lat": round(center.y, 6),
-                "area_ha": round(area, 2),
+                "area_ha": area if source == PRODES_SOURCE else round(area, 2),
                 "tipo_pressao": kind,
                 "estado": str(_value(properties, ("state", "uf", "estado"), "")),
                 "municipio": str(_value(properties, ("municipality", "municipio"), "")),
@@ -247,10 +252,11 @@ def parse_geojson_features(features, source):
                 "nivel_risco": _nivel(risk),
                 "biome": "Amazônia",
                 "fonte": source,
-                "metodo_overlap": OVERLAP_METHOD,
+                "metodo_overlap": overlap_method,
                 "geometria_reparada": repaired,
             }
-            source_id = _value(properties, ("gid", "fid", "id"), feature.get("id"))
+            id_fields = ("uuid", "gid", "fid", "id") if source == PRODES_SOURCE else ("gid", "fid", "id")
+            source_id = _value(properties, id_fields, feature.get("id"))
             geometry_hash = hashlib.sha256(geometry.normalize().wkb).hexdigest()
             record["id"] = str(source_id) if source_id is not None else (
                 f"{source}-{geometry_hash[:16]}-{when}"

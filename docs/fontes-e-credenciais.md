@@ -44,6 +44,12 @@ No [Cloud Run](https://cloud.google.com/run/docs/execute/jobs-on-schedule), crie
 
 FIRMS e Sentinel-2 continuam consultados sob demanda. A tarefa diária grava apenas alertas observados. A análise raster é executada sob demanda para a área selecionada.
 
+## Histórico anual do PRODES
+
+Use `python -m src.deter_real --prodes 2024 2025` para carregar um intervalo inclusivo no cache SQLite indicado por `DETER_CACHE` (padrão `/tmp/gaia_deter_cache.db`). O GAIA consulta a camada anual do TerraBrasilis, disponível desde 2008, em páginas por UUID. Cada ano entra no cache após a conferência da contagem e da ordem dos registros. Uma nova execução reaproveita os anos já concluídos no mesmo dia UTC. Use um caminho persistente para reter o cache entre reinicializações. [Catálogo de dados do TerraBrasilis](https://terrabrasilis.dpi.inpe.br/downloads/)
+
+O importador usa a área publicada pelo INPE. Quando a geometria não tem superfície recuperável, o registro mantém o ano, o identificador, a área e a localização aproximada, com sobreposição territorial indisponível. O painel DETER continua usando a ingestão de alertas diários.
+
 ## Avaliação da main 250f059
 
 O commit de 8 de dezembro de 2026, pelo horário de São Paulo, alterou `src/api.py` e o HTML do dashboard. A suíte existente passou com 16 testes. A OpenAPI registrou 52 caminhos no ambiente de teste. As chamadas locais avaliaram as rotas disponíveis com SQLite e dados de demonstração. Escritas externas, serviços autenticados e rotas dependentes de rede ficaram fora desse teste.
