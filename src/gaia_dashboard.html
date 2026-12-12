@@ -2130,7 +2130,7 @@ function analisarHeuristico(lat,lon,raio){
     evidencias:evidencias,
     artigos_legais:artigos,
     encaminhar_para: urgencia==='IMEDIATO'?['MPF — acao civil publica urgente','FUNAI — protecao territorial','IBAMA — fiscalizacao campo']:urgencia==='URGENTE'?['IBAMA — fiscalizacao campo','SFB — auditoria CAR']:['IBAMA — monitoramento'],
-    incertezas:['Analise heuristica local — sem raciocinio Claude API.','Para analise completa: configurar ANTHROPIC_API_KEY no servidor e usar modo Claude API.'],
+    incertezas:['Análise heurística local.','A análise real usa o provedor de IA configurado no servidor.'],
     modo:'HEURISTICO/LOCAL'
   };
 }

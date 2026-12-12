@@ -21,7 +21,7 @@ Em 9 de dezembro de 2026 consultei os catálogos Earth Search, CDSE e Planetary 
 | API em produção | `GAIA_API_KEY` protege escritas e leituras restritas. Use `X-GAIA-API-Key`. O Cloud Run privado também exige identidade autorizada como Invoker. A main avaliada ainda não contém essa proteção do GAIA. |
 | PostgreSQL / Cloud SQL | `DATABASE_URL` ou `DB_USER`, `DB_PASS`, `DB_NAME` e host/porta. No Cloud SQL via socket, use `CLOUD_SQL_CONNECTION_NAME` e conta de execução com Cloud SQL Client. DNS, endereço e nome do banco são parâmetros. |
 | Secret Manager e deploy | Identidade de execução com acesso aos segredos necessários. A conta do build precisa gravar no Artifact Registry. O agendador precisa de uma identidade autorizada a executar o job. |
-| Claude | `ANTHROPIC_API_KEY`, acesso ao modelo configurado e SDK. |
+| IA investigativa | `GEMINI_API_KEY` para Gemini 3.1 Flash-Lite. Claude pode ser selecionado com `GAIA_AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` e o SDK da Anthropic. |
 | CAR, HidroWeb e DataJud | As consultas públicas a CAR e HidroWeb não têm chave configurada no código. A busca DataJud usa `CNJ_API_KEY`. A análise real de beneficiários também exige uma base verificável de vinculação entre imóveis e titulares, que a chave DataJud não fornece. |
 | Custódia | OpenTimestamps usa calendários públicos e `BITCOIN_RPC_URL` para validar prova em um nó Bitcoin mainnet. O RPC pode conter autenticação. Polygon precisa de `POLYGON_PRIVATE_KEY`, `POLYGON_CONTRACT`, RPC PoS (`POLYGON_RPC`) e saldo para taxas. O envio Bitcoin OP_RETURN direto não está implementado. |
 | Modelos | `GAIA_MODELS` indica o caminho dos pesos. Modelos privados ou com acesso restrito precisam de autorização no respectivo registro. |

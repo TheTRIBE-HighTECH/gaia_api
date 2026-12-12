@@ -157,6 +157,51 @@ def test_ai_real_mode_uses_only_verified_context_and_persists_real_report(monkey
     assert [report["id"] for report in client.get("/api/ai/reports").json()["reports"]] == [actual.json()["id"]]
 
 
+def test_ai_gemini_default_sends_structured_request_and_rejects_truncation(monkeypatch, tmp_path):
+    monkeypatch.setattr(analysis_ai, "REPORT_DB_PATH", str(tmp_path / "reports.db"))
+    monkeypatch.delenv("GAIA_AI_PROVIDER", raising=False)
+    monkeypatch.delenv("GAIA_AI_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test")
+    monkeypatch.setattr(database.db, "get_alerts_for_report", Mock(return_value=[
+        {"id": "deter-verified", "fonte": "DETER/INPE", "lat": -4.5, "lon": -53.8},
+    ]))
+    report = {
+        "hipotese": "Hipótese de teste", "probabilidade_pct": 20,
+        "nivel_urgencia": "MONITORAR", "raciocinio": "Dados limitados ao alerta DETER.",
+        "conexoes": [], "evidencias": [], "artigos_legais": [], "encaminhar_para": [], "incertezas": [],
+    }
+    candidate = {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(report)}]}}
+    upstream = Mock(status_code=200)
+    upstream.json.return_value = {"candidates": [candidate]}
+    post = Mock(return_value=upstream)
+    monkeypatch.setattr(analysis_ai.requests, "post", post)
+    app = FastAPI()
+    analysis_ai.register_endpoints(app)
+    client = TestClient(app)
+    params = {"lat": -4.5, "lon": -53.8, "sandbox": False}
+
+    result = client.post("/api/ai/analisar", params=params)
+
+    assert result.status_code == 200
+    assert result.json()["modelo_ia"] == "gemini-3.1-flash-lite"
+    request = post.call_args
+    assert request.args == (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+    )
+    assert request.kwargs["headers"] == {"x-goog-api-key": "gemini-test"}
+    body = request.kwargs["json"]
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+    assert "hipotese" in body["generationConfig"]["responseJsonSchema"]["required"]
+    context = json.loads(body["contents"][0]["parts"][0]["text"])
+    assert "deter-verified" in str(context)
+    assert "HIDRO" in context["camadas_indisponiveis"]
+
+    candidate["finishReason"] = "MAX_TOKENS"
+    assert client.post("/api/ai/analisar", params=params).status_code == 502
+    assert len(client.get("/api/ai/reports").json()["reports"]) == 1
+
+
 def test_public_ml_catalog_uses_earth_search_band_names_and_scale(monkeypatch):
     from datetime import datetime, timezone
     from types import SimpleNamespace
