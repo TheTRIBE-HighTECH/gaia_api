@@ -17,11 +17,13 @@ Correções sobre v1:
 
 import os
 import sys
+import csv
 import hashlib
 import logging
 import json
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, asdict, field
 from enum import Enum
@@ -186,104 +188,112 @@ class FusedAlert:
 # ============================================================================
 
 class FIRMSDataSource:
-    """
-    NASA FIRMS — dados de fogo em tempo real.
-    API pública, sem autenticação para acesso básico.
-    https://firms.modaps.eosdis.nasa.gov/api/
-    """
+    """NASA FIRMS por API de área ou arquivo público da América do Sul."""
 
     BASE_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv"
-    MAP_KEY  = os.getenv("NASA_FIRMS_KEY", "")  # Obter em: firms.modaps.eosdis.nasa.gov/api/
+    PUBLIC_URL = "https://firms.modaps.eosdis.nasa.gov/data/active_fire"
+    PUBLIC_MAX_AGE = timedelta(hours=6)
 
     # Fontes disponíveis por ordem de resolução
-    SOURCES = ["VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "MODIS_NRT"]
+    SOURCES = ("VIIRS_NOAA21_NRT", "VIIRS_NOAA20_NRT", "VIIRS_SNPP_NRT", "MODIS_NRT")
+    PUBLIC_PRODUCTS = (
+        ("VIIRS_NOAA21_NRT", "noaa-21-viirs-c2", "J2"),
+        ("VIIRS_NOAA20_NRT", "noaa-20-viirs-c2", "J1"),
+    )
 
     def __init__(self):
+        self.map_key = os.getenv("NASA_FIRMS_KEY", "").strip()
         self.session = requests.Session()
         self.session.headers["User-Agent"] = "EnvMon/2.0 (IBAMA monitoring system)"
 
     def get_fire_alerts(self, region: Dict, days: int = 1) -> List[SatelliteImage]:
         """Coleta focos observados do FIRMS e diferencia falha de uma consulta vazia."""
-        if not self.MAP_KEY:
-            raise FusionUnavailable("NASA_FIRMS_KEY não configurada.")
         logger.info(f"FIRMS: buscando focos de calor — {region['name']} (últimos {days} dias)")
 
         b = region["bounds"]
         bbox = f"{b['west']},{b['south']},{b['east']},{b['north']}"
 
         successful = False
-        for source in self.SOURCES:
-            images = self._fetch_source(source, bbox, days, region)
-            successful = successful or images is not None
-            if images:
-                return images
-        if successful:
-            return []
+        if self.map_key and 1 <= days <= 5:
+            for source in self.SOURCES:
+                url = f"{self.BASE_URL}/{self.map_key}/{source}/{bbox}/{days}"
+                images = self._fetch_source(source, url, region)
+                successful = successful or images is not None
+                if images:
+                    return images
+            if successful:
+                return []
+
+        if 1 <= days <= 7:
+            now = datetime.now(timezone.utc)
+            window = {1: "24h", 2: "48h"}.get(days, "7d")
+            for source, directory, prefix in self.PUBLIC_PRODUCTS:
+                url = f"{self.PUBLIC_URL}/{directory}/csv/{prefix}_VIIRS_C2_South_America_{window}.csv"
+                images = self._fetch_source(source, url, region, period=(now - timedelta(days=days), now))
+                successful = successful or images is not None
+                if images:
+                    return images
+            if successful:
+                return []
         raise FusionUnavailable("As fontes FIRMS estão indisponíveis.")
 
-    def _fetch_source(self, source: str, bbox: str, days: int,
-                      region: Dict) -> Optional[List[SatelliteImage]]:
-        """Tenta uma fonte específica do FIRMS"""
+    def _fetch_source(self, source: str, url: str, region: Dict, *,
+                      period: tuple[datetime, datetime] | None = None) -> Optional[List[SatelliteImage]]:
         try:
-            url = f"{self.BASE_URL}/{self.MAP_KEY}/{source}/{bbox}/{days}"
             resp = self.session.get(url, timeout=20)
             if resp.status_code != 200:
                 return None
-            lines = resp.text.splitlines()
-            headers = {name.strip().lower() for name in lines[0].split(",")} if lines else set()
-            if not {"latitude", "longitude", "acq_date"}.issubset(headers):
-                return None
-
-            images = self._parse_csv(resp.text, source, region)
+            if period:
+                modified = parsedate_to_datetime(resp.headers.get("Last-Modified") or "")
+                age = period[1] - modified
+                if not timedelta(0) <= age <= self.PUBLIC_MAX_AGE:
+                    logger.warning("FIRMS/%s: arquivo público fora da janela de atualização", source)
+                    return None
+            images = self._parse_csv(resp.text, source, region, period=period)
             logger.info(f"FIRMS/{source}: {len(images)} focos detectados")
             return images
 
-        except requests.RequestException as exc:
+        except (requests.RequestException, ValueError, TypeError, csv.Error) as exc:
             logger.warning("FIRMS/%s indisponível (%s)", source, type(exc).__name__)
             return None
 
     def _parse_csv(self, csv_text: str, source: str,
-                   region: Dict) -> List[SatelliteImage]:
+                   region: Dict, *, period: tuple[datetime, datetime] | None = None) -> List[SatelliteImage]:
         """Parse do CSV do FIRMS"""
         images = []
-        lines = csv_text.strip().split("\n")
-        if len(lines) < 2:
-            return []
-
-        headers = [h.strip().lower() for h in lines[0].split(",")]
-
-        for line in lines[1:]:
+        rows = csv.DictReader(csv_text.lstrip("\ufeff").splitlines())
+        rows.fieldnames = [name.strip().lower() for name in rows.fieldnames or []]
+        required = {"latitude", "longitude", "acq_date"}
+        if period:
+            required.add("acq_time")
+        if not required.issubset(rows.fieldnames):
+            raise ValueError("Colunas FIRMS ausentes")
+        valid_rows = malformed_rows = 0
+        bounds = region["bounds"]
+        for row in rows:
             try:
-                vals = line.split(",")
-                if len(vals) < len(headers):
-                    continue
-                row = dict(zip(headers, vals))
-
                 lat = float(row["latitude"])
                 lon = float(row["longitude"])
-                bounds = region["bounds"]
-                if not (bounds["south"] <= lat <= bounds["north"] and bounds["west"] <= lon <= bounds["east"]):
-                    continue
                 frp = float(row.get("frp", 0))       # Fire Radiative Power (MW)
                 bright = float(row.get("bright_ti4", row.get("brightness", 320)))
-                if not np.isfinite(frp) or not np.isfinite(bright):
+                if not np.isfinite([lat, lon, frp, bright]).all():
+                    raise ValueError("Valor não finito")
+                capture = datetime.fromisoformat(row["acq_date"]).replace(tzinfo=timezone.utc)
+                time_code = row.get("acq_time") or ("" if period else "0000")
+                if not 1 <= len(time_code) <= 4 or not time_code.isdecimal():
+                    raise ValueError("Hora FIRMS inválida")
+                time_code = time_code.zfill(4)
+                capture = capture.replace(hour=int(time_code[:2]), minute=int(time_code[2:]))
+                valid_rows += 1
+                if period and not period[0] <= capture <= period[1]:
                     continue
-                conf = row.get("confidence", "nominal").strip().lower()
-
-                # Mapear confidence para float
-                conf_map = {"low": 0.5, "nominal": 0.75, "high": 0.9,
-                            "l": 0.5, "n": 0.75, "h": 0.9}
-                conf_f = conf_map.get(conf, 0.75)
-                try:
-                    conf_f = float(conf) / 100
-                except ValueError:
-                    pass
-
-                capture_date = row["acq_date"]
-                reference = f"{source}|{capture_date}|{row.get('acq_time')}|{lat}|{lon}"
+                if not (bounds["south"] <= lat <= bounds["north"] and bounds["west"] <= lon <= bounds["east"]):
+                    continue
+                capture_date = capture.date().isoformat()
+                reference = f"{source}|{capture_date}|{time_code}|{lat}|{lon}"
                 images.append(SatelliteImage(
                     id=f"firms_{hashlib.sha256(reference.encode()).hexdigest()[:20]}",
-                    satellite=f"firms_{source.split('_')[0].lower()}",
+                    satellite=f"firms_{source.removesuffix('_NRT').lower()}",
                     timestamp=capture_date,
                     region=region["name"],
                     bounds={"north": lat, "south": lat, "west": lon, "east": lon},
@@ -296,9 +306,11 @@ class FIRMSDataSource:
                     overlap_ti=self._check_ti(lon, lat),
                     overlap_uc=self._check_uc(lon, lat),
                 ))
-            except Exception:
-                continue
+            except (TypeError, ValueError):
+                malformed_rows += 1
 
+        if malformed_rows and not valid_rows:
+            raise ValueError("Nenhuma linha FIRMS válida")
         return images
 
     def _fallback_fires(self, region: Dict) -> List[SatelliteImage]:

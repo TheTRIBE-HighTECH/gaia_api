@@ -5,7 +5,7 @@
 | Fonte | Acesso e uso |
 | --- | --- |
 | [INPE TerraBrasilis](https://terrabrasilis.dpi.inpe.br/geoserver/deter-amz/ows?service=WFS&request=GetCapabilities) | WFS público, sem chave. DETER usa `deter-amz:deter_amz`. PRODES anual é uma série distinta do alerta DETER. |
-| [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/api/area/) | A API de área exige uma [MAP_KEY](https://firms.modaps.eosdis.nasa.gov/api/map_key/), em `NASA_FIRMS_KEY`. Retorna pontos de calor, data e potência radiativa. `NASA_API_KEY` é outra configuração, presente no código, e não é usada pelo fluxo FIRMS. |
+| [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/active_fire/) | O GAIA aceita os CSVs públicos VIIRS da América do Sul sem chave. A [API de área](https://firms.modaps.eosdis.nasa.gov/api/area/) tem preferência quando `NASA_FIRMS_KEY` está configurada. Ambos retornam pontos de calor, data e potência radiativa. |
 | [Element 84 Earth Search](https://github.com/Element84/earth-search) | Catálogo STAC público `https://earth-search.aws.element84.com/v1`, coleção `sentinel-2-l2a`. A análise Sentinel-2 usa COGs públicos com bandas `red`, `nir` e `scl`. |
 | [Copernicus Data Space](https://documentation.dataspace.copernicus.eu/APIs/STAC.html) | Catálogo público `https://stac.dataspace.copernicus.eu/v1`, coleção `sentinel-2-l2a`. Descobrir uma cena não concede acesso ao produto. O download protegido exige conta CDSE e token OAuth ou credenciais S3 conforme a interface usada. A autenticação de download CDSE não está implementada no GAIA. |
 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/docs/concepts/sas/) | Consulta STAC pública. A leitura de blobs Sentinel-2 usa SAS temporário obtido via SDK `planetary-computer`. O fluxo normal dispensa chave Microsoft no catálogo. |
@@ -43,6 +43,8 @@ Para uma instalação local, adicione ao crontab do usuário de serviço uma ent
 No [Cloud Run](https://cloud.google.com/run/docs/execute/jobs-on-schedule), crie um job com a imagem GAIA e o comando `python`, argumentos `-m,src.refresh_deter,--days-back,7,--initial-days-back,30`. Use o mesmo PostgreSQL/Cloud SQL da API e injete a senha pelo Secret Manager. Configure Cloud Scheduler com cron `0 6 * * *`, fuso `America/Sao_Paulo`, e POST com token OAuth da conta do agendador para `https://run.googleapis.com/v2/projects/PROJECT_ID/locations/REGION/jobs/JOB_NAME:run`. A conta precisa de Cloud Run Invoker no job. Monitore o resultado da execução do job no Cloud Run. O aceite do pedido HTTP pelo agendador só confirma o disparo.
 
 FIRMS e Sentinel-2 continuam consultados sob demanda. A tarefa diária grava apenas alertas observados. A análise raster é executada sob demanda para a área selecionada.
+
+O fallback FIRMS tenta NOAA-21 e NOAA-20. O GAIA aceita arquivos públicos atualizados nas últimas seis horas e filtra os registros pelo horário UTC da observação e pelos limites da região. Um arquivo atual e válido sem focos na região retorna zero.
 
 ## Histórico anual do PRODES
 
