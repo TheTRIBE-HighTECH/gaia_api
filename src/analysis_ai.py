@@ -3,7 +3,7 @@ analysis_ai.py — Análise Inter-Layer com IA · GAIA
 TheTRIBE · gaiamother
 
 Conecta os diferentes layers do GAIA (DETER, CAR, FIRMS, HIDRO, TI, Frentes)
-e usa Claude para produzir hipóteses investigativas auditáveis.
+e usa um provedor de IA para produzir hipóteses investigativas auditáveis.
 
 PRINCÍPIOS DE DESIGN:
   1. O LLM recebe APENAS dados do banco — nunca preenche lacunas com conhecimento próprio
@@ -15,7 +15,7 @@ PIPELINE:
   Trigger (alerta DETER novo)
     → ContextAssembler coleta todos os layers num raio de 50km
     → Monta JSON determinístico e auditável
-    → Claude analisa as conexões entre layers
+    → A IA analisa as conexões entre layers
     → InvestigativeReport gerado com hipótese + evidências + artigos legais
     → Salvo no banco com hash + timestamp
     → Webhook para MPF/IBAMA/FUNAI (opcional)
@@ -40,6 +40,7 @@ from dataclasses import dataclass, field, asdict
 from uuid import uuid4
 
 import numpy as np
+import requests
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -71,6 +72,8 @@ except ImportError:
     logger.warning("anthropic SDK não instalado: pip install anthropic")
 
 ANTHROPIC_MODEL = "claude-sonnet-4-6"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+MAX_OUTPUT_TOKENS = 4096
 REPORT_DB_PATH  = os.getenv("REPORT_DB", "/tmp/gaia_reports.db")
 
 
@@ -503,7 +506,7 @@ PADRÕES DE CRIME QUE VOCÊ DEVE IDENTIFICAR:
 1. SUPRESSÃO COORDENADA: DETER + FIRMS na mesma área e período → fogo usado para suprimir vegetação
 2. GRILAGEM DOCUMENTAL: CAR com sobreposição + geometria idêntica → múltiplos registros fraudulentos da mesma área
 3. ENCURRALAMENTO DE TI: Frente persistente (Hurst > 0.6) se aproximando de TI + alertas DETER no entorno
-4. IMPACTO HIDROLÓGICO: H_vazao divergindo de H_demat → desmatamento já alterou o regime do rio
+4. IMPACTO HIDROLÓGICO: só discuta uma possível associação se houver séries comparáveis de vazão e de desmatamento da mesma bacia. Uma divergência entre os expoentes de Hurst não estabelece causalidade.
 5. OPERAÇÃO INTEGRADA: Todos os padrões acima operando simultaneamente na mesma área → organização criminosa
 
 FORMATO DE RESPOSTA — JSON ESTRITO:
@@ -522,11 +525,41 @@ FORMATO DE RESPOSTA — JSON ESTRITO:
   "evidencias": ["lista de evidências concretas dos dados, com valores específicos"],
   "artigos_legais": ["artigos aplicáveis com texto"],
   "encaminhar_para": ["instituições com justificativa"],
-  "raciocinio": "cadeia de raciocínio completa e auditável",
+  "raciocinio": "justificativa concisa e verificável com base nas evidências",
   "incertezas": ["limitações declaradas — o que falta para conclusão mais sólida"]
 }
 
 Responda APENAS com o JSON. Sem texto antes ou depois."""
+
+REPORT_LIST_FIELDS = {
+    "conexoes": dict,
+    "evidencias": str,
+    "artigos_legais": str,
+    "encaminhar_para": str,
+    "incertezas": str,
+}
+REPORT_PROPERTIES = {
+    "hipotese": {"type": "string"},
+    "probabilidade_pct": {"type": "integer", "minimum": 0, "maximum": 100},
+    "nivel_urgencia": {"type": "string", "enum": ["IMEDIATO", "URGENTE", "MONITORAR", "BAIXO"]},
+    "raciocinio": {"type": "string"},
+    **{campo: {"type": "array", "items": {"type": "string"}}
+       for campo, tipo in REPORT_LIST_FIELDS.items() if tipo is str},
+    "conexoes": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "layers": {"type": "string"},
+                "descricao": {"type": "string"},
+                "forca": {"type": "string", "enum": ["FORTE", "MODERADA", "FRACA"]},
+                "evidencia": {"type": "string"},
+            },
+            "required": ["layers", "descricao", "forca", "evidencia"],
+        },
+    },
+}
+REPORT_SCHEMA = {"type": "object", "properties": REPORT_PROPERTIES, "required": list(REPORT_PROPERTIES)}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -539,8 +572,19 @@ class AnalysisEngine:
     """
 
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key   = api_key or os.getenv("ANTHROPIC_API_KEY", "")
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        anthropic_key = (api_key or os.getenv("ANTHROPIC_API_KEY", "")).strip()
+        self.provedor = os.getenv("GAIA_AI_PROVIDER", "").strip().lower()
+        if not self.provedor:
+            self.provedor = "anthropic" if api_key or (anthropic_key and not gemini_key) else "gemini"
+        self.api_key = {"gemini": gemini_key, "anthropic": anthropic_key}.get(self.provedor, "")
+        default_model = {"gemini": GEMINI_MODEL, "anthropic": ANTHROPIC_MODEL}.get(self.provedor, "")
+        self.modelo = os.getenv("GAIA_AI_MODEL", "").strip() or default_model
         self._init_report_db()
+
+    @property
+    def disponivel(self) -> bool:
+        return bool(self.api_key and (self.provedor == "gemini" or HAS_ANTHROPIC))
 
     def _init_report_db(self):
         with closing(sqlite3.connect(REPORT_DB_PATH)) as conn, conn:
@@ -581,11 +625,11 @@ class AnalysisEngine:
     ) -> InvestigativeReport:
         """
         Análise completa de um evento geoespacial.
-        Monta contexto de todos os layers e chama Claude.
+        Monta o contexto das camadas e consulta o provedor configurado.
         """
         logger.info(f"AnalysisEngine: lat={lat:.4f} lon={lon:.4f} raio={raio_km}km")
 
-        if not sandbox and (not self.api_key or not HAS_ANTHROPIC):
+        if not sandbox and not self.disponivel:
             raise AnaliseIndisponivel("Provedor de IA não configurado nesta instalação.")
 
         ctx = ContextAssembler(raio_km).montar(lat, lon, sandbox=sandbox)
@@ -602,13 +646,13 @@ class AnalysisEngine:
                     f"{len(ctx.redes_car)} CAR, {len(ctx.focos_fogo)} FOGO, "
                     f"{len(ctx.estacoes_hidro)} HIDRO, {len(ctx.tis_proximas)} TI")
 
-        # 3. Chamar Claude
+        # 3. Gerar a análise
         if sandbox:
             logger.info("  Modo sandbox — usando análise heurística")
             resultado = self._analise_heuristica(ctx)
         else:
-            logger.info(f"  Chamando {ANTHROPIC_MODEL}...")
-            resultado = self._chamar_claude(ctx_str)
+            logger.info("  Chamando %s/%s...", self.provedor, self.modelo)
+            resultado = self._chamar_gemini(ctx_str) if self.provedor == "gemini" else self._chamar_claude(ctx_str)
 
         # 4. Montar relatório
         report = InvestigativeReport(
@@ -627,7 +671,7 @@ class AnalysisEngine:
                 [f"Camadas sem observações integradas: {', '.join(ctx.camadas_indisponiveis)}."]
                 if ctx.camadas_indisponiveis else []
             ),
-            modelo_ia="heuristica-sandbox" if sandbox else ANTHROPIC_MODEL,
+            modelo_ia="heuristica-sandbox" if sandbox else self.modelo,
             contexto_hash=ctx_hash,
             sandbox=sandbox,
             camadas_indisponiveis=ctx.camadas_indisponiveis,
@@ -639,13 +683,51 @@ class AnalysisEngine:
         logger.info(f"  Relatório gerado: {report.id} | urgência: {report.nivel_urgencia}")
         return report
 
+    def _chamar_gemini(self, ctx_json: str) -> Dict:
+        try:
+            response = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{self.modelo}:generateContent",
+                headers={"x-goog-api-key": self.api_key},
+                json={
+                    "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                    "contents": [{"role": "user", "parts": [{"text": ctx_json}]}],
+                    "generationConfig": {
+                        "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                        "responseMimeType": "application/json",
+                        "responseJsonSchema": REPORT_SCHEMA,
+                    },
+                },
+                timeout=(5, 45),
+                allow_redirects=False,
+            )
+            response.raise_for_status()
+            if response.status_code != 200:
+                raise ValueError("Resposta HTTP inesperada")
+            candidate = response.json()["candidates"][0]
+            if candidate.get("finishReason") != "STOP":
+                raise ValueError("Geração incompleta")
+            raw = "".join(
+                part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought")
+            )
+            resultado = json.loads(raw)
+        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            logger.warning("Falha na resposta Gemini (%s).", type(exc).__name__)
+            raise RespostaIAInvalida("Resposta do provedor de IA indisponível ou inválida.") from exc
+        if not isinstance(resultado, dict) or not REPORT_PROPERTIES.keys() <= resultado.keys():
+            raise RespostaIAInvalida("O provedor de IA devolveu um relatório incompleto.")
+        self._validar_relatorio(resultado)
+        if (resultado["nivel_urgencia"] not in REPORT_PROPERTIES["nivel_urgencia"]["enum"]
+                or not isinstance(resultado["raciocinio"], str)):
+            raise RespostaIAInvalida("O provedor de IA devolveu campos inválidos.")
+        return resultado
+
     def _chamar_claude(self, ctx_json: str) -> Dict:
         """Chama a API Claude com o contexto montado"""
         try:
             with anthropic.Anthropic(api_key=self.api_key, timeout=45.0, max_retries=1) as client:
                 message = client.messages.create(
-                    model=ANTHROPIC_MODEL,
-                    max_tokens=4096,
+                    model=self.modelo,
+                    max_tokens=MAX_OUTPUT_TOKENS,
                     system=SYSTEM_PROMPT,
                     messages=[
                         {
@@ -666,13 +748,16 @@ class AnalysisEngine:
             logger.warning("Falha na resposta Anthropic (%s).", type(exc).__name__)
             raise RespostaIAInvalida("Resposta do provedor de IA indisponível ou inválida.") from exc
 
+        return self._validar_relatorio(resultado)
+
+    @staticmethod
+    def _validar_relatorio(resultado: Dict) -> Dict:
         if not isinstance(resultado, dict) or not isinstance(resultado.get("hipotese"), str):
             raise RespostaIAInvalida("O provedor de IA devolveu um relatório incompleto.")
         probabilidade = resultado.get("probabilidade_pct")
         if type(probabilidade) not in (int, float) or not 0 <= probabilidade <= 100:
             raise RespostaIAInvalida("O provedor de IA devolveu uma pontuação inválida.")
-        for campo, tipo in (("conexoes", dict), ("evidencias", str), ("artigos_legais", str),
-                            ("encaminhar_para", str), ("incertezas", str)):
+        for campo, tipo in REPORT_LIST_FIELDS.items():
             valores = resultado.get(campo, [])
             if not isinstance(valores, list) or any(not isinstance(valor, tipo) for valor in valores):
                 raise RespostaIAInvalida("O provedor de IA devolveu campos inválidos.")
@@ -680,7 +765,7 @@ class AnalysisEngine:
 
     def _analise_heuristica(self, ctx: ContextoEvento) -> Dict:
         """
-        Análise heurística quando a API Claude não está disponível.
+        Análise heurística para o ambiente de demonstração.
         Usa regras determinísticas baseadas nos dados dos layers.
         NÃO é um substituto para a análise IA — é apenas para testes.
         """
@@ -786,14 +871,14 @@ class AnalysisEngine:
             "artigos_legais": list(set(artigos)),
             "encaminhar_para": encaminhar,
             "raciocinio": (
-                "ANÁLISE HEURÍSTICA (sem API Claude). "
+                "ANÁLISE HEURÍSTICA DE DEMONSTRAÇÃO. "
                 "Regras aplicadas: convergência de layers DETER+CAR+FIRMS, "
                 "proximidade de TI, frentes persistentes (Hurst > 0.6), "
                 "divergência hidrológica. "
-                "Para análise completa configure ANTHROPIC_API_KEY."
+                "Para análise completa configure GEMINI_API_KEY."
             ),
             "incertezas": [
-                "Análise heurística — sem raciocínio Claude. Conclusões são preliminares.",
+                "As conclusões da análise heurística são preliminares.",
                 "Dados de focos FIRMS são sintéticos neste ambiente.",
                 "Thresholds de alerta hidrológico não calibrados com dados reais.",
             ],
@@ -848,7 +933,7 @@ def register_endpoints(app) -> None:
             sandbox: bool  = FQ(True, description="Usar dados de demonstração"),
         ):
             """
-            Análise inter-layer com IA Claude.
+            Análise inter-layer com o provedor de IA configurado.
             Conecta DETER + CAR + FIRMS + HIDRO + TI + Frentes e produz hipótese investigativa.
             """
             return analisar(lat, lon, raio_km, sandbox).to_dict()
@@ -897,19 +982,16 @@ if __name__ == "__main__":
     print("="*66)
 
     # Verificar API key
-    api_key = os.getenv("ANTHROPIC_API_KEY", "")
-    sandbox = not bool(api_key)
+    engine = AnalysisEngine()
+    sandbox = not engine.disponivel
 
     if sandbox:
-        print("\n⚠ ANTHROPIC_API_KEY não configurada — modo heurístico")
-        print("  Para análise Claude real:")
-        print("  export ANTHROPIC_API_KEY=sk-ant-...")
+        print("\n⚠ Provedor de IA indisponível — modo heurístico")
+        print("  Configure GEMINI_API_KEY para habilitar a análise real.")
     else:
-        print(f"\n✅ API Claude configurada — modelo: {ANTHROPIC_MODEL}")
+        print(f"\n✅ Provedor configurado — {engine.provedor}/{engine.modelo}")
 
     print("\nTestando análise em 3 pontos críticos da Amazônia...\n")
-
-    engine = AnalysisEngine(api_key=api_key)
 
     pontos = [
         {"lat": -8.0, "lon": -53.0, "desc": "Arco do Desmatamento PA/MT"},
