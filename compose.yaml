@@ -21,7 +21,16 @@ services:
     build:
       context: .
       target: worker
-    command: ["python", "-m", "src.refresh_deter", "--days-back", "7", "--interval-minutes", "${DETER_INTERVAL_MINUTES:-1440}"]
+    command:
+      - python
+      - -m
+      - src.refresh_deter
+      - --days-back
+      - "7"
+      - --initial-days-back
+      - "${DETER_INITIAL_DAYS_BACK:-30}"
+      - --interval-minutes
+      - "${DETER_INTERVAL_MINUTES:-1440}"
     environment:
       ENV: local
     volumes:

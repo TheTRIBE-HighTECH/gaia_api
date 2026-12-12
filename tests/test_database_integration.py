@@ -161,6 +161,15 @@ def test_existing_schema_keeps_historical_rows(database):
             INSERT INTO deforestation_alerts (id, alert_date, fonte, provenance_id)
             VALUES ('hist-fusion', '2023-01-01', 'GAIA Fusion/landsat', 1)
         """))
+        conn.execute(text("""
+            CREATE TABLE ingestion_status (
+                source TEXT PRIMARY KEY, attempted_at TEXT NOT NULL, status TEXT NOT NULL, last_success_at TEXT
+            )
+        """))
+        conn.execute(text("""
+            INSERT INTO ingestion_status (source, attempted_at, status, last_success_at)
+            VALUES ('DETER-AMZ/INPE', '2023-01-01', 'completed', '2023-01-01')
+        """))
 
     assert database.get_field_photo("old-photo") is None
     assert database.get_field_auto("old-auto") is None
@@ -170,6 +179,8 @@ def test_existing_schema_keeps_historical_rows(database):
     assert database.execute("SELECT custom_data FROM field_autos_legacy") == [{"custom_data": "preservado"}]
     assert [row["id"] for row in database.get_alerts_for_report()] == ["hist-real"]
     assert [row["id"] for row in database.get_alerts_for_report(sandbox=True)] == ["hist-fusion", "hist-sandbox"]
+    assert database.get_completed_ingestion_days("DETER-AMZ/INPE") == 0
+    assert database.get_dashboard_alerts("DETER-AMZ/INPE", "2023-01-01", "2023-01-01")["update"]["status"] == "completed"
 
 
 def test_deter_dashboard_refresh_status_handles_overlapping_runs(database):
@@ -178,7 +189,8 @@ def test_deter_dashboard_refresh_status_handles_overlapping_runs(database):
     recent = "2026-12-08T08:01:00.000000+00:00"
     finished = "2026-12-08T08:02:00.000000+00:00"
     database.record_ingestion_status(source, recent, "failed")
-    database.record_ingestion_status(source, old, "completed", finished)
+    database.record_ingestion_status(source, old, "completed", finished, days_back=30)
+    assert database.get_completed_ingestion_days(source) == 30
     data = database.get_dashboard_alerts(source, "2026-12-08", "2026-12-08")
     assert data == {
         "total": 0, "alerts": [],

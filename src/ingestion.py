@@ -39,6 +39,7 @@ SANDBOX_SOURCE = "sandbox/synthetic"
 OVERLAP_METHOD = "bbox_aproximada"
 AREA_GEOD = Geod(ellps="WGS84")
 DETER_FEATURE_LIMIT = 10_000
+DETER_WINDOW_DAYS = 8
 
 
 class IngestionUnavailable(RuntimeError):
@@ -316,10 +317,14 @@ async def _fetch_deter(days_back=7) -> List[Dict]:
         raise IngestionUnavailable("Instale aiohttp para consultar o TerraBrasilis.")
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days_back)
+    features = []
     try:
         timeout = aiohttp.ClientTimeout(total=config.api.request_timeout)
         async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            features = await _deter_window(session, start, end)
+            while start <= end:
+                window_end = min(start + timedelta(days=DETER_WINDOW_DAYS - 1), end)
+                features.extend(await _deter_window(session, start, window_end))
+                start = window_end + timedelta(days=1)
     except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
         raise IngestionUnavailable("Não foi possível consultar o DETER no TerraBrasilis.") from exc
     alerts = parse_geojson_features(features, DETER_SOURCE)
@@ -361,7 +366,7 @@ def ingest(days_back=7, sandbox=False, persist=True, n_sandbox=500) -> List[Dict
         raise
     if tracked:
         finished_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        db.record_ingestion_status(DETER_SOURCE, started_at, "completed", finished_at)
+        db.record_ingestion_status(DETER_SOURCE, started_at, "completed", finished_at, days_back=days_back)
     return alerts
 
 

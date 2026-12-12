@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS ingestion_status (
     source TEXT PRIMARY KEY,
     attempted_at TEXT NOT NULL,
     status TEXT NOT NULL,
-    last_success_at TEXT
+    last_success_at TEXT,
+    max_completed_days_back INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS fractal_metrics (
     id          {primary_key},
@@ -170,6 +171,11 @@ class DatabaseManager:
             for stmt in schema.strip().rstrip(";").split(";"):
                 conn.execute(text(stmt))
             self._migrate_alert_sources(conn)
+            status_columns = {column["name"] for column in inspect(conn).get_columns("ingestion_status")}
+            if "max_completed_days_back" not in status_columns:
+                conn.execute(text("""
+                    ALTER TABLE ingestion_status ADD COLUMN max_completed_days_back INTEGER NOT NULL DEFAULT 0
+                """))
             conn.execute(text("""
                 CREATE INDEX IF NOT EXISTS idx_alerts_source_date
                 ON deforestation_alerts (is_sandbox, alert_date)
@@ -329,10 +335,18 @@ class DatabaseManager:
             {"cutoff": _cutoff(days), "sandbox": sandbox},
         )[0]
 
-    def record_ingestion_status(self, source, started_at, status, last_success_at=None):
+    def get_completed_ingestion_days(self, source) -> int:
+        rows = self.execute(
+            "SELECT max_completed_days_back FROM ingestion_status WHERE source = :source",
+            {"source": source},
+        )
+        return rows[0]["max_completed_days_back"] if rows else 0
+
+    def record_ingestion_status(self, source, started_at, status, last_success_at=None, *, days_back=0):
         self.execute(
-            """INSERT INTO ingestion_status (source, attempted_at, status, last_success_at)
-               VALUES (:source, :started_at, :status, :last_success_at)
+            """INSERT INTO ingestion_status
+                   (source, attempted_at, status, last_success_at, max_completed_days_back)
+               VALUES (:source, :started_at, :status, :last_success_at, :completed_days)
                ON CONFLICT (source) DO UPDATE SET
                    attempted_at = CASE WHEN excluded.attempted_at >= ingestion_status.attempted_at
                        THEN excluded.attempted_at ELSE ingestion_status.attempted_at END,
@@ -341,8 +355,12 @@ class DatabaseManager:
                    last_success_at = CASE WHEN excluded.last_success_at IS NOT NULL AND
                        (ingestion_status.last_success_at IS NULL OR
                         excluded.last_success_at > ingestion_status.last_success_at)
-                       THEN excluded.last_success_at ELSE ingestion_status.last_success_at END""",
-            dict(source=source, started_at=started_at, status=status, last_success_at=last_success_at),
+                       THEN excluded.last_success_at ELSE ingestion_status.last_success_at END,
+                   max_completed_days_back = CASE
+                       WHEN excluded.max_completed_days_back > ingestion_status.max_completed_days_back
+                       THEN excluded.max_completed_days_back ELSE ingestion_status.max_completed_days_back END""",
+            dict(source=source, started_at=started_at, status=status, last_success_at=last_success_at,
+                 completed_days=days_back if status == "completed" else 0),
         )
 
     def get_dashboard_alerts(self, source, start, end, limit=200):

@@ -93,6 +93,21 @@ def test_deter_requeries_truncated_result_with_disjoint_dates():
     ]
 
 
+def test_historical_ingestion_requests_small_disjoint_windows(monkeypatch):
+    import asyncio
+
+    windows = []
+
+    async def fetch(_session, start, end):
+        windows.append((start, end))
+        return []
+
+    monkeypatch.setattr(ingestion, "_deter_window", fetch)
+    assert asyncio.run(ingestion._fetch_deter(days_back=30)) == []
+    assert [(end - start).days + 1 for start, end in windows] == [8, 8, 8, 7]
+    assert all(left[1] + timedelta(days=1) == right[0] for left, right in zip(windows, windows[1:]))
+
+
 @pytest.mark.parametrize(("status", "payload", "is_error"), [
     (200, {"type": "FeatureCollection", "features": []}, False),
     (200, {"exception": "Unexpected layer"}, True),

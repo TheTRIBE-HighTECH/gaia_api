@@ -44,9 +44,36 @@ def test_interval_worker_retries_failures_before_normal_interval(monkeypatch):
         if len(waits) == 2:
             raise KeyboardInterrupt
 
-    monkeypatch.setattr(refresh_deter, "refresh", lambda _days: next(results))
+    monkeypatch.setattr(refresh_deter, "refresh", lambda _days, _initial_days: next(results))
     monkeypatch.setattr(refresh_deter.time, "sleep", sleep)
 
     with pytest.raises(KeyboardInterrupt):
         refresh_deter.main(["--interval-minutes", "1440"])
     assert waits == [15 * 60, 1440 * 60]
+
+
+def test_initial_window_retries_until_a_success_is_persisted(monkeypatch, tmp_path):
+    from src.database import DatabaseManager
+
+    database = DatabaseManager(settings.DBConfig(backend="sqlite", sqlite_path=str(tmp_path / "deter.db")))
+    ingestion = refresh_deter.ingestion
+    monkeypatch.setattr(ingestion, "db", database)
+    calls = []
+
+    async def fetch(days_back):
+        calls.append(days_back)
+        if calls == [7, 30]:
+            raise refresh_deter.IngestionUnavailable("Falha temporária")
+        return []
+
+    monkeypatch.setattr(ingestion, "_fetch_deter", fetch)
+    assert refresh_deter.main([]) == 0
+    assert database.get_completed_ingestion_days(ingestion.DETER_SOURCE) == 7
+
+    args = ["--initial-days-back", "30"]
+    assert refresh_deter.main(args) == 1
+    assert database.get_completed_ingestion_days(ingestion.DETER_SOURCE) == 7
+    assert refresh_deter.main(args) == 0
+    assert refresh_deter.main(args) == 0
+    assert database.get_completed_ingestion_days(ingestion.DETER_SOURCE) == 30
+    assert calls == [7, 30, 30, 7]

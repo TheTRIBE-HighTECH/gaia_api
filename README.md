@@ -112,6 +112,6 @@ Valide `/ready` com uma identidade que tenha a função **Cloud Run Invoker**. P
 
 ### API e atualização do DETER no mesmo host
 
-Execute `docker compose up --build`. O Compose inicia a API em `http://127.0.0.1:8080` e um worker DETER com imagem própria e dependências reduzidas, que compartilha o banco no volume `gaia-data`. A primeira ingestão roda depois que a API fica saudável. Depois, roda a cada 24 horas por padrão (`DETER_INTERVAL_MINUTES`) e refaz tentativas com falha em até 15 minutos. Use uma única instância desse worker por instalação.
+Execute `docker compose up --build`. O Compose inicia a API em `http://127.0.0.1:8080` e um worker DETER que compartilha o banco no volume `gaia-data`. Assim que a API fica saudável, o worker consulta os últimos 30 dias retroativos (`DETER_INITIAL_DAYS_BACK`). Depois que essa janela é confirmada no banco, o worker consulta sete dias retroativos a cada 24 horas (`DETER_INTERVAL_MINUTES`). Falhas são repetidas em até 15 minutos. Use uma única instância desse worker por instalação.
 
 Coloque as chaves opcionais em `.env.local`. O Compose instala o perfil Sentinel-2 por padrão, com análise espectral disponível sem pesos de um modelo treinado. `GAIA_REQUIREMENTS=requirements.txt` seleciona a instalação básica. Para avaliar uma data histórica no modo observado, consulte `/api/satellite/analisar?sandbox=false&lat=-9.5&lon=-63.05&estado=RO&raio_km=0.25&dias_back=20&data_referencia=2025-07-15`. A disponibilidade de cenas comparáveis e a cobertura sob nuvens variam por área e data.

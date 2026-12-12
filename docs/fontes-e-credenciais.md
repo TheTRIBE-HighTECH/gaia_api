@@ -28,19 +28,19 @@ Em 9 de dezembro de 2026 consultei os catálogos Earth Search, CDSE e Planetary 
 
 ## Atualização automática do DETER
 
-O comando abaixo executa uma atualização e encerra. Reconsulta os últimos sete dias para cobrir publicações atrasadas. O banco deduplica por ID. Uma consulta válida sem alertas encerra com código 0. Falhas do provedor ou da persistência encerram com código diferente de 0, permitindo alerta ou nova tentativa pelo agendador.
+O comando abaixo executa uma atualização e encerra. A primeira carga consulta 30 dias retroativos. Assim que essa janela é registrada com sucesso no banco, as próximas execuções consultam sete dias retroativos para cobrir publicações atrasadas. O banco deduplica por ID. Uma consulta válida sem alertas encerra com código 0. Falhas do provedor ou da persistência encerram com código diferente de 0, permitindo alerta ou nova tentativa pelo agendador.
 
 ```bash
-python -m src.refresh_deter --days-back 7
+python -m src.refresh_deter --days-back 7 --initial-days-back 30
 ```
 
 Para uma instalação local, adicione ao crontab do usuário de serviço uma entrada diária às 06h no fuso do servidor, usando o mesmo banco da API. Substitua os caminhos pelos absolutos da instalação.
 
 ```cron
-0 6 * * * cd /opt/gaia && ENV=local SQLITE_PATH=/opt/gaia/data/envmon.db /opt/gaia/.venv/bin/python -m src.refresh_deter --days-back 7 >> /opt/gaia/data/deter-refresh.log 2>&1
+0 6 * * * cd /opt/gaia && ENV=local SQLITE_PATH=/opt/gaia/data/envmon.db /opt/gaia/.venv/bin/python -m src.refresh_deter --days-back 7 --initial-days-back 30 >> /opt/gaia/data/deter-refresh.log 2>&1
 ```
 
-No [Cloud Run](https://cloud.google.com/run/docs/execute/jobs-on-schedule), crie um job com a imagem GAIA e o comando `python`, argumentos `-m,src.refresh_deter,--days-back,7`. Use o mesmo PostgreSQL/Cloud SQL da API e injete a senha pelo Secret Manager. Configure Cloud Scheduler com cron `0 6 * * *`, fuso `America/Sao_Paulo`, e POST com token OAuth da conta do agendador para `https://run.googleapis.com/v2/projects/PROJECT_ID/locations/REGION/jobs/JOB_NAME:run`. A conta precisa de Cloud Run Invoker no job. Monitore o resultado da execução do job no Cloud Run. O aceite do pedido HTTP pelo agendador só confirma o disparo.
+No [Cloud Run](https://cloud.google.com/run/docs/execute/jobs-on-schedule), crie um job com a imagem GAIA e o comando `python`, argumentos `-m,src.refresh_deter,--days-back,7,--initial-days-back,30`. Use o mesmo PostgreSQL/Cloud SQL da API e injete a senha pelo Secret Manager. Configure Cloud Scheduler com cron `0 6 * * *`, fuso `America/Sao_Paulo`, e POST com token OAuth da conta do agendador para `https://run.googleapis.com/v2/projects/PROJECT_ID/locations/REGION/jobs/JOB_NAME:run`. A conta precisa de Cloud Run Invoker no job. Monitore o resultado da execução do job no Cloud Run. O aceite do pedido HTTP pelo agendador só confirma o disparo.
 
 FIRMS e Sentinel-2 continuam consultados sob demanda. A tarefa diária grava apenas alertas observados. A análise raster é executada sob demanda para a área selecionada.
 
