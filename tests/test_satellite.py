@@ -21,6 +21,9 @@ def test_sentinel_catalog_only_selects_calibrated_cogs(monkeypatch):
     wrong_host = {"href": "https://example.com/other.tif", "raster:bands": [{"scale": 0.0001}]}
     response = {"features": [
         scene,
+        {**scene, "id": "offset-applied", "properties": {
+            **scene["properties"], "earthsearch:boa_offset_applied": True,
+        }},
         {**scene, "id": "incomplete", "assets": {"red": assets["red"]}},
         {**scene, "id": "unverified", "assets": {**assets, "red": wrong_host}},
     ]}
@@ -33,11 +36,13 @@ def test_sentinel_catalog_only_selects_calibrated_cogs(monkeypatch):
 
     monkeypatch.setattr(satellite.urllib.request, "urlopen", search)
     result = satellite._cenas_observadas((-54, -9, -52, -7), date(2026, 12, 1), date(2026, 12, 6))
-    assert [item.id for item in result] == ["s2-a"]
+    assert [item.id for item in result] == ["s2-a", "offset-applied"]
     assert result[0].bandas["red"][1:] == (0.0001, -0.1)
+    assert result[1].bandas["red"][1:] == (0.0001, 0.0)
 
 
-def test_observed_satellite_compares_aligned_clear_pixels_and_labels_result(tmp_path, monkeypatch):
+@pytest.mark.parametrize("provedor", ["earth_search", "planetary_computer"])
+def test_observed_satellite_compares_aligned_clear_pixels_and_labels_result(tmp_path, monkeypatch, provedor):
     rasterio = pytest.importorskip("rasterio")
     from rasterio.transform import from_origin
     from rasterio.warp import transform
@@ -61,27 +66,38 @@ def test_observed_satellite_compares_aligned_clear_pixels_and_labels_result(tmp_
             ) as image:
                 image.write(values, 1)
             bands[name] = (str(path), 1 if name == "scl" else 0.0001, 0)
-        return satellite.CenaObservada(id, captured, bands)
+        return satellite.CenaObservada(id, captured, bands, provedor)
 
     current = scene("recent", today, 3000, 3300, cloud=True)
     old = scene("old-a", today - timedelta(days=365), 1000, 5000)
     prior = scene("old-b", today - timedelta(days=370), 1000, 5000)
     historical = [old, prior]
 
-    def catalog(bbox, start, end):
+    def catalog(bbox, start, end, selected):
+        assert selected == provedor
         assert bbox[0] < longitude < bbox[2]
         assert bbox[1] < latitude < bbox[3]
         return [current] if end == today else historical
 
     monkeypatch.setattr(satellite, "_cenas_observadas", catalog)
+    if provedor == "planetary_computer":
+        import raster_access
+
+        def open_crop(_rasterio, item, band, bbox, shape, *, categorical):
+            assert item in {"recent", "old-a", "old-b"}
+            assert categorical == band.endswith("-scl.tif")
+            return rasterio.open(band)
+
+        monkeypatch.setattr(raster_access, "open_planetary_crop", open_crop)
     app = FastAPI()
     satellite.register_endpoints(app)
     with TestClient(app) as client:
-        parameters = {"lat": latitude, "lon": longitude, "raio_km": 0.5, "sandbox": False}
+        parameters = {"lat": latitude, "lon": longitude, "raio_km": 0.5, "sandbox": False, "provedor": provedor}
         response = client.get("/api/satellite/analisar", params=parameters)
         assert response.status_code == 200, response.text
         result = response.json()
         assert result["sandbox"] is False
+        assert result["fonte"] == satellite.SENTINEL_SOURCES[provedor]
         assert result["observacao"]["cena_atual"] == "recent"
         assert [item["id"] for item in result["observacao"]["cenas_referencia"]] == ["old-a", "old-b"]
         assert 40 < result["observacao"]["cobertura_comparada_pct"] < 60
@@ -100,3 +116,31 @@ def test_observed_satellite_compares_aligned_clear_pixels_and_labels_result(tmp_
         unavailable = client.get("/api/satellite/analisar", params=parameters)
         assert unavailable.status_code == 503
         assert "Histórico Sentinel-2 insuficiente" in unavailable.json()["detail"]
+
+
+def test_planetary_catalog_keeps_band_keys_and_native_radiometry(monkeypatch):
+    feature = {
+        "id": "S2A-test", "properties": {"datetime": "2026-12-05T12:00:00Z", "s2:processing_baseline": "05.11"},
+        "assets": {key: {"href": "https://example.com/ignored.tif"} for key in ("B04", "B08", "SCL")},
+    }
+    response = {"features": [
+        feature,
+        {**feature, "id": "missing-baseline", "properties": {"datetime": "2026-12-05T12:00:00Z"}},
+        {**feature, "id": "legacy", "properties": {
+            **feature["properties"], "s2:processing_baseline": "03.01",
+        }},
+    ]}
+
+    def search(request, timeout):
+        assert request.full_url == "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+        return BytesIO(json.dumps(response).encode())
+
+    monkeypatch.setattr(satellite.urllib.request, "urlopen", search)
+    scenes = satellite._cenas_observadas(
+        (-54, -9, -52, -7), date(2026, 12, 1), date(2026, 12, 6), "planetary_computer",
+    )
+    assert [scene.id for scene in scenes] == ["S2A-test", "legacy"]
+    assert scenes[0].bandas == {
+        "red": ("B04", 0.0001, -0.1), "nir": ("B08", 0.0001, -0.1), "scl": ("SCL", 1, 0),
+    }
+    assert scenes[1].bandas["red"] == ("B04", 0.0001, 0)

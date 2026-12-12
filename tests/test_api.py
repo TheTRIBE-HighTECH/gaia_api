@@ -1,7 +1,9 @@
 import base64
 import hashlib
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from email.utils import format_datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -99,6 +101,63 @@ def test_observations_feed_reports_without_merging_with_demo(client, monkeypatch
 def _signed(payload):
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return {"payload": raw, "hash": hashlib.sha256(raw.encode()).hexdigest()}
+
+
+@pytest.mark.parametrize("map_key", ["", "rejected-test-key"])
+def test_gaia_uses_fresh_public_firms_when_area_api_is_unavailable(client, monkeypatch, map_key):
+    import ingestion
+    from gaia_fusion import requests
+
+    monkeypatch.setenv("NASA_FIRMS_KEY", map_key)
+    monkeypatch.setattr(ingestion, "_fetch_deter", AsyncMock(return_value=[]))
+    now = datetime.now(timezone.utc)
+    recent = now - timedelta(hours=1)
+    old = now - timedelta(days=2)
+    outside = f"-28,-52,{recent:%Y-%m-%d},{recent:%H%M},110"
+    rows = [
+        "latitude,longitude,acq_date,acq_time,frp",
+        f"-4,-55,{recent:%Y-%m-%d},{recent:%H%M},42",
+        f"-4,-55,{old:%Y-%m-%d},{old:%H%M},99",
+        outside,
+    ]
+
+    def get(_session, url, *, timeout):
+        if "/api/area/" in url:
+            return SimpleNamespace(status_code=400)
+        if "noaa-21" in url:
+            return SimpleNamespace(status_code=200, headers={
+                "Last-Modified": format_datetime(now - timedelta(hours=7), usegmt=True),
+            })
+        assert "J1_VIIRS_C2_South_America_24h.csv" in url
+        return SimpleNamespace(status_code=200, text="\n".join(rows), headers={
+            "Last-Modified": format_datetime(recent, usegmt=True),
+        })
+
+    monkeypatch.setattr(requests.Session, "get", get)
+    response = client.get("/api/gaia/amazon", headers={"X-GAIA-API-Key": "local-test-key"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["coverage"]["FIRMS"] == "disponivel"
+    assert data["data_sources"]["firms"] == 1
+    assert data["alerts"][0]["fonte"] == "NASA/FIRMS"
+    assert data["alerts"][0]["satellites_involved"] == ["firms_viirs_noaa20"]
+
+
+def test_firms_rejects_malformed_csv_but_accepts_no_detections(monkeypatch):
+    from gaia_fusion import FIRMSDataSource, FusionUnavailable, REGIONS
+
+    monkeypatch.delenv("NASA_FIRMS_KEY", raising=False)
+    source = FIRMSDataSource()
+    header = "latitude,longitude,acq_date,acq_time,frp\n"
+    recent = datetime.now(timezone.utc) - timedelta(minutes=1)
+    response = SimpleNamespace(status_code=200, text=header, headers={
+        "Last-Modified": format_datetime(recent, usegmt=True),
+    })
+    monkeypatch.setattr(source.session, "get", lambda *_args, **_kwargs: response)
+    assert source.get_fire_alerts(REGIONS["amazon"]) == []
+    response.text = header + "broken,broken,invalid,0000,5\n"
+    with pytest.raises(FusionUnavailable):
+        source.get_fire_alerts(REGIONS["amazon"])
 
 
 def test_field_round_trip_checks_bytes_links_and_idempotency(client):
