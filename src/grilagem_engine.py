@@ -2,20 +2,11 @@
 grilagem_engine.py — Motor de Detecção de Grilagem
 GAIA · Projeto TheTRIBE
 
-Detecta grilagem pela ASSINATURA TEMPORAL do crime — não pelo resultado.
+Prioriza combinações espaciais e temporais de alertas para revisão humana.
+Os padrões de entrada incluem distribuições lineares, focos de calor quando
+há dados do FIRMS, séries históricas e alertas próximos de terras indígenas.
 
-A sequência real de grilagem amazônica (documentada pelo IBAMA/MPF):
-  1. Abertura de estrada não oficial (detecção por NDVI linear)
-  2. Pequenos focos de fogo na borda da floresta (FIRMS)
-  3. Desmatamento progressivo em espinha de peixe
-  4. Isolamento de comunidades indígenas (pressão de entorno)
-  5. Registro fraudulento de imóvel (CAR irregular)
-
-Este módulo detecta as etapas 1-4 sem depender de nenhuma API externa.
-Todas as detecções são baseadas em análise de padrão espacial e temporal
-dos dados já ingeridos no banco EnvMon.
-
-Saída: AlertaGrilagem com score, evidências e cadeia de custódia SHA-256.
+Saída: AlertaGrilagem com score heurístico, sinais de triagem e hash.
 """
 
 import os
@@ -25,7 +16,7 @@ import json
 import math
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from enum import Enum
 import numpy as np
 
@@ -35,6 +26,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "src")):
         sys.path.insert(0, _p)
 
 from config.settings import logger
+from ingestion import SANDBOX_SOURCE
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -46,18 +38,19 @@ class EtapaGrilagem(str, Enum):
     FOGO_BORDA          = "fogo_borda"            # Queima periférica
     DESMATE_ESPINHA     = "desmate_espinha"        # Padrão espinha de peixe
     PRESSAO_TI          = "pressao_ti"            # Encurralamento de TI
-    CONSOLIDACAO        = "consolidacao"           # Área já consolidada
+    CONSOLIDACAO        = "consolidacao"
+    ALERTAS_HISTORICOS  = "alertas_historicos"
 
 
 class NivelGrilagem(str, Enum):
-    SUSPEITO   = "SUSPEITO"    # 1-2 etapas detectadas
-    PROVAVEL   = "PROVÁVEL"    # 3 etapas detectadas
-    CONFIRMADO = "CONFIRMADO"  # 4+ etapas detectadas
+    SUSPEITO    = "SUSPEITO"
+    PROVAVEL    = "PROVÁVEL"
+    PRIORITARIO = "PRIORITÁRIO"
 
 
 @dataclass
 class Evidencia:
-    """Evidência individual de uma etapa de grilagem"""
+    """Sinal individual usado na triagem."""
     etapa:       str
     descricao:   str
     score:       float          # 0-1
@@ -74,7 +67,7 @@ class Evidencia:
 
 @dataclass
 class AlertaGrilagem:
-    """Alerta composto de grilagem com cadeia de custódia"""
+    """Resultado composto da triagem com hash dos sinais."""
     id:                str
     timestamp:         str
     nivel:             str
@@ -101,6 +94,8 @@ class AlertaGrilagem:
     def to_dict(self) -> Dict:
         d = asdict(self)
         d["evidencias"] = [asdict(e) for e in self.evidencias]
+        d["natureza_resultado"] = "triagem_heuristica"
+        d["confirmacao_independente"] = False
         return d
 
     def to_report_line(self) -> str:
@@ -108,10 +103,10 @@ class AlertaGrilagem:
         return (
             f"  [{self.nivel}] {self.id}\n"
             f"    Coord    : {self.lat_centroide:.4f}°, {self.lon_centroide:.4f}°{ti_flag}\n"
-            f"    Área     : {self.area_total_ha:,.0f} ha\n"
+            f"    Soma das áreas informadas (sem deduplicar): {self.area_total_ha:,.0f} ha\n"
             f"    Score    : {self.score_total:.2f}\n"
             f"    Etapas   : {', '.join(self.etapas_detectadas)}\n"
-            f"    Evidências: {len(self.evidencias)}\n"
+            f"    Sinais de triagem: {len(self.evidencias)}\n"
             f"    Hash     : {self.hash_chain}\n"
             f"    Ação     : {self.recomendacao}"
         )
@@ -303,9 +298,8 @@ class DetectorEstradaIlegal:
 
 class DetectorFogoBorda:
     """
-    Detecta fogo na borda da floresta — padrão de queima para grilagem.
-    Assinatura: focos de calor (tipo_pressao contém 'garimpo' ou 'fogo')
-    ADJACENTES a alertas de desmatamento recente.
+    Associa registros FIRMS a alertas de alteração da cobertura vegetal em
+    uma janela espacial e temporal.
     Distância máxima entre fogo e desmatamento: 15km.
     """
 
@@ -316,16 +310,15 @@ class DetectorFogoBorda:
     def detectar(self, alertas: List[Dict]) -> List[Evidencia]:
         evidencias = []
 
-        focos = [
-            a for a in alertas
-            if "garimpo" in str(a.get("tipo_pressao", "")).lower()
-            or "fogo" in str(a.get("tipo_pressao", "")).lower()
-            or "fire" in str(a.get("fonte", "")).lower()
-        ]
-        desmates = [
-            a for a in alertas
-            if a not in focos
-        ]
+        focos = []
+        desmates = []
+        for alerta in alertas:
+            fonte = str(alerta.get("fonte", ""))
+            simula_foco = fonte == SANDBOX_SOURCE and alerta.get("tipo_pressao") == "fogo"
+            if fonte.upper().startswith(("FIRMS", "NASA/FIRMS")) or simula_foco:
+                focos.append(alerta)
+            else:
+                desmates.append(alerta)
 
         if len(focos) < self.MIN_FOCOS or not desmates:
             return []
@@ -343,12 +336,12 @@ class DetectorFogoBorda:
 
                 # Verificar proximidade temporal
                 try:
-                    df = datetime.strptime(foco.get("alert_date", "2020-01-01"), "%Y-%m-%d")
-                    dd = datetime.strptime(desmate.get("alert_date", "2020-01-01"), "%Y-%m-%d")
+                    df = datetime.strptime(foco.get("alert_date", ""), "%Y-%m-%d")
+                    dd = datetime.strptime(desmate.get("alert_date", ""), "%Y-%m-%d")
                     delta = abs((df - dd).days)
                     if delta <= self.JANELA_DIAS:
                         pares_validos.append((foco, desmate, dist, delta))
-                except Exception:
+                except (TypeError, ValueError):
                     continue
 
         if not pares_validos:
@@ -364,7 +357,7 @@ class DetectorFogoBorda:
             etapa=EtapaGrilagem.FOGO_BORDA,
             descricao=(
                 f"{len(pares_validos)} pares fogo-desmatamento a menos de {self.DIST_MAX_KM}km "
-                f"e {self.JANELA_DIAS} dias — padrão de queima para limpeza de terra"
+                f"e {self.JANELA_DIAS} dias — associação a verificar"
             ),
             score=score,
             lat=lat_c,
@@ -416,7 +409,7 @@ class DetectorEspinhaDePeixe:
                 descricao=(
                     f"Padrão espinha de peixe detectado: {len(grupo)} alertas "
                     f"em {area:,.0f}ha (score={score:.2f}) — "
-                    f"assinatura de loteamento ilegal de terra pública"
+                    f"padrão espacial para verificar com dados fundiários"
                 ),
                 score=score,
                 lat=lat_c,
@@ -506,7 +499,7 @@ class DetectorPressaoTI:
                     f"Vetor de aproximação à TI {ti['nome']}: "
                     f"alertas se aproximaram {delta_dist:.1f}km em "
                     f"{len(proximos_ord)} eventos — "
-                    f"padrão de encurralamento territorial"
+                    f"proximidade estimada a partir de pontos de referência"
                 ),
                 score=score,
                 lat=lat_c,
@@ -520,10 +513,7 @@ class DetectorPressaoTI:
 
 class DetectorConsolidacao:
     """
-    Detecta área já consolidada de grilagem.
-    Assinatura: grande área contígua desmatada, alertas antigos (>180 dias)
-    sem regeneração (não há alertas recentes de vegetação na mesma área).
-    Indica terra já tomada — fase final.
+    Agrupa alertas antigos de grande área para revisão do histórico.
     """
 
     AREA_MIN_HA      = 500.0
@@ -563,25 +553,14 @@ class DetectorConsolidacao:
             if area_total < self.AREA_MIN_HA:
                 continue
 
-            # Verificar se não há alertas recentes na mesma área (indicaria regeneração)
             lat_c, lon_c = centroide([(a["lat"], a["lon"]) for a in cluster])
-            recentes_proximos = [
-                a for a in alertas
-                if haversine_km(lat_c, lon_c, a["lat"], a["lon"]) <= self.RAIO_CLUSTER_KM
-                and a.get("alert_date", "") > corte.strftime("%Y-%m-%d")
-            ]
-
-            # Sem alertas recentes = área consolidada (não regenerou)
             score = float(np.clip(area_total / 5000, 0, 1))
-            if recentes_proximos:
-                score *= 0.6  # penalizar se há atividade recente (pode ser monitoramento)
 
             evidencias.append(Evidencia(
-                etapa=EtapaGrilagem.CONSOLIDACAO,
+                etapa=EtapaGrilagem.ALERTAS_HISTORICOS,
                 descricao=(
-                    f"Área consolidada de {area_total:,.0f}ha — "
-                    f"{len(cluster)} alertas antigos (>{self.DIAS_ANTIGO} dias) "
-                    f"sem regeneração detectada — terra possivelmente já ocupada"
+                    f"{len(cluster)} alertas com mais de {self.DIAS_ANTIGO} dias somam "
+                    f"{area_total:,.0f} ha. As condições atuais exigem verificação."
                 ),
                 score=score,
                 lat=lat_c,
@@ -599,9 +578,7 @@ class DetectorConsolidacao:
 
 class GrilagemEngine:
     """
-    Motor principal de detecção de grilagem.
-    Combina todos os detectores, calcula score composto,
-    e gera AlertaGrilagem com cadeia de custódia.
+    Combina sinais para calcular um score composto de triagem.
     """
 
     # Pesos de cada etapa no score composto
@@ -610,13 +587,13 @@ class GrilagemEngine:
         EtapaGrilagem.FOGO_BORDA:      0.25,
         EtapaGrilagem.DESMATE_ESPINHA: 0.30,
         EtapaGrilagem.PRESSAO_TI:      0.15,
-        EtapaGrilagem.CONSOLIDACAO:    0.10,
+        EtapaGrilagem.ALERTAS_HISTORICOS: 0.10,
     }
 
     # Threshold para emitir alerta
     SCORE_SUSPEITO   = 0.20
     SCORE_PROVAVEL   = 0.45
-    SCORE_CONFIRMADO = 0.65
+    SCORE_PRIORITARIO = 0.65
 
     def __init__(self):
         self.detectores = [
@@ -710,8 +687,8 @@ class GrilagemEngine:
         score_total = float(np.clip(score_total, 0, 1))
 
         # Nível
-        if score_total >= self.SCORE_CONFIRMADO:
-            nivel = NivelGrilagem.CONFIRMADO
+        if score_total >= self.SCORE_PRIORITARIO:
+            nivel = NivelGrilagem.PRIORITARIO
         elif score_total >= self.SCORE_PROVAVEL:
             nivel = NivelGrilagem.PROVAVEL
         else:
@@ -733,7 +710,7 @@ class GrilagemEngine:
         estado = next((a.get("estado","") for a in proximos if a.get("estado")), "")
 
         # Recomendação automática
-        recomendacao = self._recomendar(nivel, overlap_ti, etapas=list(score_por_etapa.keys()))
+        recomendacao = self._recomendar(nivel, overlap_ti)
 
         alerta_id = f"GRILAGEM-{datetime.now().strftime('%Y%m%d')}-{idx+1:04d}"
 
@@ -754,35 +731,30 @@ class GrilagemEngine:
         )
 
     def _recomendar(
-        self, nivel: str, overlap_ti: Optional[str], etapas: List[str]
+        self, nivel: str, overlap_ti: Optional[str]
     ) -> str:
-        if nivel == NivelGrilagem.CONFIRMADO:
+        if nivel == NivelGrilagem.PRIORITARIO:
             if overlap_ti:
-                return (
-                    f"URGENTE: Acionar PF e FUNAI imediatamente. "
-                    f"Invasão de TI {overlap_ti} em andamento. "
-                    f"Solicitar medida cautelar ao MPF."
-                )
-            return (
-                "Encaminhar ao MPF com coordenadas e hash para abertura de inquérito. "
-                "Solicitar operação IBAMA/PF na janela de 30 dias."
-            )
+                return f"Priorizar a revisão das fontes e conferir os limites oficiais de {overlap_ti}."
+            return "Priorizar a revisão das fontes e cruzar as ocorrências com dados fundiários."
         elif nivel == NivelGrilagem.PROVAVEL:
-            if overlap_ti:
-                return f"Alertar FUNAI sobre pressão em TI {overlap_ti}. Monitorar diariamente."
-            return "Incluir na próxima missão de fiscalização do IBAMA. Monitorar semanalmente."
+            return "Revisar os alertas de origem e acompanhar novos registros."
         else:
-            return "Monitorar. Acionar fiscal se novas evidências surgirem em 30 dias."
+            return "Acompanhar novos registros para reavaliar os sinais."
 
 
 # ══════════════════════════════════════════════════════════════════════
 # RELATÓRIO
 # ══════════════════════════════════════════════════════════════════════
 
-def gerar_relatorio(alertas: List[AlertaGrilagem], alertas_originais: List[Dict]) -> str:
-    """Gera relatório técnico-jurídico de grilagem"""
+def gerar_relatorio(
+    alertas: List[AlertaGrilagem], alertas_originais: List[Dict], *, sandbox: bool = False
+) -> str:
+    """Gera relatório exploratório com os níveis de prioridade."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    confirmados = [a for a in alertas if a.nivel == NivelGrilagem.CONFIRMADO]
+    fontes = sorted({a["fonte"] for a in alertas_originais if a.get("fonte")})
+    simulacao = sandbox or SANDBOX_SOURCE in fontes
+    prioritarios = [a for a in alertas if a.nivel == NivelGrilagem.PRIORITARIO]
     provaveis   = [a for a in alertas if a.nivel == NivelGrilagem.PROVAVEL]
     suspeitos   = [a for a in alertas if a.nivel == NivelGrilagem.SUSPEITO]
     em_ti       = [a for a in alertas if a.overlap_ti]
@@ -795,39 +767,40 @@ def gerar_relatorio(alertas: List[AlertaGrilagem], alertas_originais: List[Dict]
         "╔══════════════════════════════════════════════════════════════════╗",
         "║    RELATÓRIO DE DETECÇÃO DE GRILAGEM — ENGINE GAIA               ║",
         f"║    Amazônia Legal · {now:<44}║",
-        "║    Destinatário: MPF / IBAMA / FUNAI / WWF-Brasil                ║",
         "╚══════════════════════════════════════════════════════════════════╝",
         "",
+        "  Modo: SIMULAÇÃO — dados sintéticos" if simulacao else "  Modo: análise de registros",
+        f"  Fontes dos registros: {', '.join(fontes) or 'sem registros na consulta'}",
+        "  Classificação heurística de prioridade. A confirmação exige verificação independente.",
         f"  Hash do relatório : {dataset_hash}",
         f"  Alertas analisados: {len(alertas_originais):,}",
-        f"  Metodologia       : Detecção de assinatura temporal de grilagem",
-        f"  Etapas monitoradas: Estrada ilegal · Fogo borda · Espinha de peixe",
-        f"                      Pressão em TI · Consolidação",
+        "  Sinais avaliados  : Padrão linear · Fogo de borda · Espinha de peixe",
+        "                      Proximidade de TI · Alertas históricos",
         "",
         "━"*66,
         "  SUMÁRIO EXECUTIVO",
         "━"*66,
-        f"  CONFIRMADOS : {len(confirmados)}",
+        f"  PRIORITÁRIOS: {len(prioritarios)}",
         f"  PROVÁVEIS   : {len(provaveis)}",
         f"  SUSPEITOS   : {len(suspeitos)}",
-        f"  EM TERRA INDÍGENA: {len(em_ti)}",
-        f"  Área total afetada: {sum(a.area_total_ha for a in alertas):,.0f} ha",
+        f"  POSSÍVEL SOBREPOSIÇÃO COM TERRA INDÍGENA: {len(em_ti)}",
+        f"  Soma das áreas informadas (sem deduplicar): {sum(a.area_total_ha for a in alertas):,.0f} ha",
     ]
 
-    if confirmados:
-        lines += ["", "━"*66, "  CASOS CONFIRMADOS  (encaminhar ao MPF imediatamente)", "━"*66]
-        for a in confirmados:
+    if prioritarios:
+        lines += ["", "━"*66, "  PRIORIDADE DE REVISÃO", "━"*66]
+        for a in prioritarios:
             lines.append(a.to_report_line())
             lines.append("")
 
     if provaveis:
-        lines += ["", "━"*66, "  CASOS PROVÁVEIS  (missão de fiscalização IBAMA)", "━"*66]
+        lines += ["", "━"*66, "  SINAIS PROVÁVEIS", "━"*66]
         for a in provaveis:
             lines.append(a.to_report_line())
             lines.append("")
 
     if em_ti:
-        lines += ["", "━"*66, "  ALERTAS EM TERRA INDÍGENA  [Art. 231 CF/88]", "━"*66]
+        lines += ["", "━"*66, "  POSSÍVEL SOBREPOSIÇÃO COM TERRA INDÍGENA", "━"*66]
         for a in em_ti:
             lines.append(f"  ⚠ {a.id} · TI: {a.overlap_ti} · Score: {a.score_total:.2f}")
             lines.append(f"    Ação: {a.recomendacao}")
@@ -837,7 +810,7 @@ def gerar_relatorio(alertas: List[AlertaGrilagem], alertas_originais: List[Dict]
         "━"*66,
         "  NOTA DE INTEGRIDADE",
         "━"*66,
-        "  Todos os alertas possuem hash SHA-256 para cadeia de custódia.",
+        "  Os hashes identificam os resultados da triagem.",
         "  A identificação de titulares dos imóveis deve ser realizada",
         "  por IBAMA/PF/MP com acesso legal ao SERPRO e cartórios.",
         "  Código-fonte e hashes disponíveis para auditoria independente.",
@@ -858,43 +831,46 @@ def register_endpoints(app) -> None:
     """Registra endpoints de grilagem no FastAPI"""
     try:
         from fastapi import Query as FQuery, HTTPException
+        from fastapi.responses import PlainTextResponse
+        from ingestion import IngestionUnavailable, ingest
 
         @app.get("/api/grilagem")
         def detectar_grilagem(
             sandbox: bool = FQuery(True),
             n: int = FQuery(500, ge=50, le=5000)
         ):
-            """Detecção de padrões de grilagem nos dados do banco"""
+            """Triagem de padrões espaciais e temporais nos dados da consulta."""
             try:
-                from ingestion import ingest
                 alertas = ingest(sandbox=sandbox, persist=False, n_sandbox=n)
                 engine  = GrilagemEngine()
                 resultados = engine.analisar(alertas)
                 return {
                     "timestamp":    datetime.now().isoformat(),
+                    "sandbox":      sandbox,
+                    "fontes_dados": sorted({a["fonte"] for a in alertas if a.get("fonte")}),
+                    "natureza_resultado": "triagem_heuristica",
                     "alertas_input": len(alertas),
                     "grilagem_detectada": len(resultados),
-                    "confirmados":  sum(1 for r in resultados if r.nivel == "CONFIRMADO"),
+                    "confirmados":  0,
+                    "prioritarios": sum(1 for r in resultados if r.nivel == NivelGrilagem.PRIORITARIO),
                     "provaveis":    sum(1 for r in resultados if r.nivel == "PROVÁVEL"),
                     "em_ti":        sum(1 for r in resultados if r.overlap_ti),
                     "area_total_ha": sum(r.area_total_ha for r in resultados),
                     "alertas":      [r.to_dict() for r in resultados[:20]],
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except IngestionUnavailable as exc:
+                raise HTTPException(503, "Fonte de alertas temporariamente indisponível.") from exc
 
-        @app.get("/api/grilagem/report")
+        @app.get("/api/grilagem/report", response_class=PlainTextResponse)
         def relatorio_grilagem(sandbox: bool = FQuery(True)):
-            """Relatório técnico-jurídico de grilagem em texto"""
+            """Relatório exploratório de priorização em texto."""
             try:
-                from ingestion import ingest
-                from fastapi.responses import PlainTextResponse
                 alertas    = ingest(sandbox=sandbox, persist=False)
                 engine     = GrilagemEngine()
                 resultados = engine.analisar(alertas)
-                return PlainTextResponse(gerar_relatorio(resultados, alertas))
-            except Exception as e:
-                raise HTTPException(500, str(e))
+                return gerar_relatorio(resultados, alertas, sandbox=sandbox)
+            except IngestionUnavailable as exc:
+                raise HTTPException(503, "Fonte de alertas temporariamente indisponível.") from exc
 
         logger.info("GrilagemEngine: endpoints registrados em /api/grilagem")
     except ImportError:
@@ -922,6 +898,7 @@ if __name__ == "__main__":
     # Salvar JSON
     out = {
         "timestamp": datetime.now().isoformat(),
+        "sandbox": True,
         "total":     len(resultados),
         "alertas":   [r.to_dict() for r in resultados],
     }

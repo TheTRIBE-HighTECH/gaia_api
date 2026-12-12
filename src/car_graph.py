@@ -37,12 +37,8 @@ Fontes de dados:
   · Download por estado: car.gov.br/publico/estados/downloads
   · Sem autenticação, sem SERPRO
 
-NOTA DE TRANSPARÊNCIA:
-  O ambiente de desenvolvimento (sandbox) bloqueia saída de rede para
-  domínios .gov.br. A função _fetch_car_wfs() não foi validada contra
-  a API real do SICAR neste ambiente — só será validada quando rodada
-  no Cloud Run (que tem saída de internet completa). Até a validação,
-  o sistema usa dados sintéticos calibrados como fallback explícito.
+Dados sintéticos são usados apenas no modo de demonstração. As análises
+observacionais geram indícios para revisão, sem comprovar infrações.
 """
 
 import os
@@ -59,6 +55,8 @@ from dataclasses import dataclass, field, asdict
 from enum import Enum
 
 import numpy as np
+from shapely.geometry import shape
+from shapely.errors import GEOSException
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -78,6 +76,11 @@ CAR_WFS_BASE      = "https://geoserver.car.gov.br/geoserver/sicar/wfs"
 CAR_DOWNLOAD_BASE = "https://www.car.gov.br/publico/estados/downloads"
 CAR_CACHE_PATH    = os.getenv("CAR_CACHE", "/tmp/gaia_car_cache.db")
 TIMEOUT           = int(os.getenv("CAR_TIMEOUT", "30"))
+CAR_WFS_SOURCE    = "CAR/SICAR-WFS-REAL"
+
+
+class CARUnavailable(RuntimeError):
+    """A fonte de imóveis CAR não forneceu dados utilizáveis."""
 
 # Módulos fiscais por estado (ha) — fonte: INCRA
 MODULOS_FISCAIS = {
@@ -305,57 +308,37 @@ def _init_car_cache():
 
 def _fetch_car_wfs(estado: str, municipio: str = "",
                     bbox: Tuple = None, max_features: int = 500) -> List[Imovel]:
-    """
-    Busca imóveis CAR via WFS público.
-    NÃO VALIDADO no sandbox de desenvolvimento (rede bloqueada para *.gov.br).
-    Validar no Cloud Run antes de confiar no resultado em produção.
-    """
-    _init_car_cache()
-    layers = ["sicar:imoveis_amazonia", "sicar:imoveis_area_rural"]
-
+    """Busca uma amostra de imóveis reais via WFS público."""
+    uf = estado.upper()
+    if len(uf) != 2 or not uf.isascii() or not uf.isalpha():
+        raise CARUnavailable("Informe a sigla da UF para consultar o SICAR.")
     params = {
         "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": f"sicar:sicar_imoveis_{uf.lower()}",
         "outputFormat": "application/json", "count": str(max_features),
+        "srsName": "EPSG:4326",
     }
     if bbox:
         params["bbox"] = f"{bbox[0]},{bbox[1]},{bbox[2]},{bbox[3]},EPSG:4326"
-
-    cql_parts = []
-    if estado:
-        cql_parts.append(f"estado_sigla = '{estado.upper()}'")
     if municipio:
-        cql_parts.append(f"nom_municipio ILIKE '%{municipio}%'")
-    if cql_parts:
-        params["CQL_FILTER"] = " AND ".join(cql_parts)
-
-    imoveis = []
-    for layer in layers:
-        params["typeNames"] = layer
-        url = CAR_WFS_BASE + "?" + urllib.parse.urlencode(params)
-        try:
-            req  = urllib.request.Request(
-                url, headers={"User-Agent": "GAIA-EnvMon/2.0 (TheTRIBE)"}
-            )
-            resp = urllib.request.urlopen(req, timeout=TIMEOUT)
-            data = json.loads(resp.read().decode("utf-8"))
-            parsed = _parse_car_features(data.get("features", []))
-            if parsed:
-                imoveis.extend(parsed)
-                logger.info(f"CAR WFS ({layer}): {len(parsed)} imóveis REAIS")
-                break
-        except Exception as e:
-            logger.warning(f"CAR WFS {layer} falhou: {e}")
-            continue
-
+        escaped = municipio.replace("'", "''")
+        params["CQL_FILTER"] = f"municipio ILIKE '%{escaped}%'"
+    url = CAR_WFS_BASE + "?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "GAIA-EnvMon/2.0 (TheTRIBE)"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            data = json.load(resp)
+    except (OSError, ValueError) as exc:
+        logger.warning("CAR WFS %s falhou (%s)", uf, type(exc).__name__)
+        raise CARUnavailable("SICAR/WFS indisponível.") from exc
+    features = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(features, list):
+        raise CARUnavailable("SICAR/WFS não retornou uma coleção GeoJSON.")
+    imoveis = _parse_car_features(features)
+    if features and not imoveis:
+        raise CARUnavailable("SICAR/WFS não retornou imóveis utilizáveis.")
     if imoveis:
         _save_car_cache(imoveis)
-    else:
-        logger.warning(
-            "CAR WFS: sem resposta. Se estiver rodando no Cloud Run, verifique "
-            "saída de rede para geoserver.car.gov.br. Se estiver no sandbox de "
-            "desenvolvimento, isso é esperado — domínios .gov.br são bloqueados aqui."
-        )
-
     return imoveis
 
 
@@ -363,50 +346,46 @@ def _parse_car_features(features: list) -> List[Imovel]:
     imoveis = []
     for feat in features:
         try:
-            props  = feat.get("properties", {})
-            geom   = feat.get("geometry", {})
-            coords = geom.get("coordinates", [])
-            gtype  = geom.get("type", "")
+            props = feat["properties"]
+            geometry = shape(feat["geometry"])
+            if geometry.is_empty or geometry.geom_type not in ("Polygon", "MultiPolygon"):
+                continue
+            polygon = max(geometry.geoms, key=lambda part: part.area) if geometry.geom_type == "MultiPolygon" else geometry
+            verts = [(point[0], point[1]) for point in polygon.exterior.coords]
+            center = geometry.centroid
+            if not (-180 <= center.x <= 180 and -90 <= center.y <= 90):
+                continue
 
-            if gtype == "MultiPolygon" and coords:
-                verts = [(p[0], p[1]) for p in coords[0][0]]
-            elif gtype == "Polygon" and coords:
-                verts = [(p[0], p[1]) for p in coords[0]]
-            else:
-                verts = []
-
-            lat_c = float(np.mean([v[1] for v in verts])) if verts else float(props.get("latitude", 0))
-            lon_c = float(np.mean([v[0] for v in verts])) if verts else float(props.get("longitude", 0))
-
-            area = float(props.get("num_area", props.get("area_ha", 0)) or 0)
-            if area == 0 and verts:
+            area = float(props.get("area", props.get("num_area", props.get("area_ha"))) or 0)
+            if not math.isfinite(area) or area < 0:
+                continue
+            if not area:
                 area = polygon_area_ha(verts)
 
-            codigo = str(props.get("cod_imovel",
-                         props.get("car_codigo",
-                         props.get("id", f"CAR-{len(imoveis):06d}"))))
-
+            code = props.get("cod_imovel") or props.get("car_codigo") or feat.get("id")
+            if not code:
+                continue
             imoveis.append(Imovel(
-                car_codigo=codigo,
-                estado=str(props.get("estado_sigla", props.get("estado", ""))),
-                municipio=str(props.get("nom_municipio", props.get("municipio", ""))),
+                car_codigo=str(code),
+                estado=str(props.get("uf") or props.get("estado_sigla") or props.get("estado") or ""),
+                municipio=str(props.get("municipio") or props.get("nom_municipio") or ""),
                 area_ha=round(area, 2),
-                status=str(props.get("ind_status", "ATIVO")),
-                lat_centroide=round(lat_c, 5),
-                lon_centroide=round(lon_c, 5),
-                vertices=verts[:50],
-                data_inscricao=str(props.get("dat_inscricao", ""))[:10],
-                tipo=str(props.get("tipo_imovel", props.get("tipo", "IRU"))),
-                fonte="CAR/SICAR-WFS-REAL",
+                status=str(props.get("status_imovel") or props.get("ind_status") or ""),
+                lat_centroide=round(center.y, 5),
+                lon_centroide=round(center.x, 5),
+                vertices=verts,
+                data_inscricao=str(props.get("dat_criacao") or props.get("dat_inscricao") or "")[:10],
+                tipo=str(props.get("tipo_imovel") or props.get("tipo") or ""),
+                fonte=CAR_WFS_SOURCE,
             ))
-        except Exception as e:
-            logger.debug(f"CAR parse error: {e}")
+        except (AttributeError, GEOSException, KeyError, TypeError, ValueError):
             continue
     return imoveis
 
 
 def _save_car_cache(imoveis: List[Imovel]):
     try:
+        _init_car_cache()
         conn = sqlite3.connect(CAR_CACHE_PATH)
         conn.executemany("""
             INSERT OR IGNORE INTO car_imoveis
@@ -429,7 +408,7 @@ def _load_car_cache(estado: str = "", municipio: str = "") -> List[Imovel]:
     try:
         conn = sqlite3.connect(CAR_CACHE_PATH)
         conn.row_factory = sqlite3.Row
-        q, params = "SELECT * FROM car_imoveis WHERE 1=1", []
+        q, params = "SELECT * FROM car_imoveis WHERE fonte = ?", [CAR_WFS_SOURCE]
         if estado:
             q += " AND estado = ?"; params.append(estado.upper())
         if municipio:
@@ -457,8 +436,7 @@ def _load_car_cache(estado: str = "", municipio: str = "") -> List[Imovel]:
 
 def _synthetic_car_data(estado: str = "PA", n: int = 80, seed: int = 42) -> List[Imovel]:
     """
-    Dados sintéticos calibrados — usados explicitamente como fallback
-    quando o WFS real não responde (rede bloqueada ou indisponível).
+    Dados sintéticos calibrados para demonstração.
     Todo imóvel sintético tem fonte="CAR/SINTETICO" para nunca ser
     confundido com dado real em relatório.
     """
@@ -954,7 +932,7 @@ class CARGraphEngine:
 # ══════════════════════════════════════════════════════════════════════
 
 def gerar_relatorio_car(redes: List[RedeGrilagem], n_imoveis: int,
-                        fonte_dados: str = "indefinida") -> str:
+                        fonte_dados: str = "indefinida", origem: str | None = None) -> str:
     criticos = [r for r in redes if r.nivel() == "CRÍTICO"]
     altos    = [r for r in redes if r.nivel() == "ALTO"]
     now      = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -962,20 +940,21 @@ def gerar_relatorio_car(redes: List[RedeGrilagem], n_imoveis: int,
         "|".join(r.hash_rede for r in redes).encode()
     ).hexdigest()[:32]
 
-    aviso_fonte = (
-        "⚠ DADOS SINTÉTICOS — para validação técnica do engine. NÃO usar para ação legal."
-        if fonte_dados == "sintetico" else
-        "✅ Dados reais do SICAR/CAR — válidos para encaminhamento institucional."
-    )
+    avisos = {
+        "sintetico": "DADOS SINTÉTICOS — demonstração com imóveis fictícios.",
+        "real": "Amostra de imóveis observados no SICAR/CAR.",
+    }
+    aviso_fonte = avisos.get(fonte_dados, "Origem dos imóveis não informada.")
 
     lines = [
         "╔══════════════════════════════════════════════════════════════════╗",
         "║    ANÁLISE DE GRAFO CAR — DETECÇÃO DE REDES DE GRILAGEM          ║",
         f"║    GAIA · TheTRIBE · {now:<43}║",
-        "║    Para uso em: MPF / IBAMA / SFB / TCU                          ║",
+        "║    TRIAGEM DE ANOMALIAS PARA REVISÃO TÉCNICA                    ║",
         "╚══════════════════════════════════════════════════════════════════╝",
         "",
         f"  {aviso_fonte}",
+        "  Os resultados são indícios heurísticos sujeitos a conferência.",
         "",
         f"  Hash do relatório  : {hash_rel}",
         f"  Imóveis analisados : {n_imoveis:,}",
@@ -984,25 +963,25 @@ def gerar_relatorio_car(redes: List[RedeGrilagem], n_imoveis: int,
         f"  Nível ALTO         : {len(altos)}",
         "",
         "━"*66, "  METODOLOGIA", "━"*66,
-        "  4 detectores + análise de grafo sobre dados do CAR/SICAR:",
-        "  1. Sobreposição de polígonos (overlap real > 25%)",
+        "  4 detectores + análise de grafo sobre os imóveis selecionados:",
+        "  1. Sobreposição aproximada por caixas delimitadoras (> 25%)",
         "  2. Área declarada > área do polígono (> 20% excesso)",
         "  3. Geometria idêntica a > 3km de distância (similaridade > 93%)",
         "  4. Fragmentação artificial (< 4 módulos fiscais, cluster contíguo)",
         "  5. Grafo de adjacência — exige ao menos 1 anomalia forte por rede",
         "",
-        "  Fonte: WFS público geoserver.car.gov.br/geoserver/sicar/wfs",
+        f"  Fonte: {origem or fonte_dados}",
         "  Sem acesso ao SERPRO — identificação de titulares é função do MP/PF.",
         "",
     ]
 
     if criticos:
-        lines += ["━"*66, "  REDES CRÍTICAS — ENCAMINHAR AO MPF IMEDIATAMENTE", "━"*66, ""]
+        lines += ["━"*66, "  REDES CRÍTICAS — PRIORIDADE PARA REVISÃO", "━"*66, ""]
         for r in criticos:
             lines.append(r.to_report_section()); lines.append("")
 
     if altos:
-        lines += ["━"*66, "  REDES DE ALTO RISCO — AUDITORIA SFB/IBAMA", "━"*66, ""]
+        lines += ["━"*66, "  REDES DE ALTO RISCO — PRIORIDADE PARA CONFERÊNCIA", "━"*66, ""]
         for r in altos[:5]:
             lines.append(r.to_report_section()); lines.append("")
 
@@ -1027,32 +1006,34 @@ def gerar_relatorio_car(redes: List[RedeGrilagem], n_imoveis: int,
 # INTEGRAÇÃO API
 # ══════════════════════════════════════════════════════════════════════
 
+def _car_inputs(estado: str, municipio: str, sandbox: bool) -> tuple[List[Imovel], str]:
+    if sandbox:
+        return _synthetic_car_data(estado=estado), "CAR/SINTETICO"
+    cached = _load_car_cache(estado, municipio)
+    if cached:
+        return cached, "CAR/SICAR-CACHE"
+    return _fetch_car_wfs(estado, municipio), CAR_WFS_SOURCE
+
+
 def register_endpoints(app) -> None:
     try:
-        from fastapi import Query as FQuery, HTTPException, BackgroundTasks
+        from fastapi import Query as FQuery, HTTPException
         from fastapi.responses import PlainTextResponse
 
         @app.get("/api/car/analise")
-        def car_analise(estado: str = FQuery("PA"), municipio: str = FQuery(""),
+        def car_analise(estado: str = FQuery("PA", pattern=r"^[A-Za-z]{2}$"),
+                        municipio: str = FQuery("", max_length=120),
                         sandbox: bool = FQuery(True)):
             try:
-                fonte = "sintetico"
-                if sandbox:
-                    imoveis = _synthetic_car_data(estado=estado)
-                else:
-                    _init_car_cache()
-                    imoveis = _load_car_cache(estado, municipio)
-                    if not imoveis:
-                        imoveis = _fetch_car_wfs(estado, municipio)
-                    if imoveis:
-                        fonte = "real"
-                    else:
-                        imoveis = _synthetic_car_data(estado=estado)
-
+                estado = estado.upper()
+                imoveis, origem = _car_inputs(estado, municipio, sandbox)
                 engine = CARGraphEngine()
                 redes  = engine.analisar(imoveis)
                 return {
-                    "fonte_dados": fonte,
+                    "fonte_dados": "sintetico" if sandbox else "real",
+                    "origem": origem,
+                    "sandbox": sandbox,
+                    "tipo_resultado": "indicios_heuristicos",
                     "estado": estado,
                     "imoveis_analisados": len(imoveis),
                     "redes_detectadas": len(redes),
@@ -1061,35 +1042,29 @@ def register_endpoints(app) -> None:
                     "area_total_ha": sum(r.area_total_ha for r in redes),
                     "redes": [r.to_dict() for r in redes[:10]],
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except CARUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.get("/api/car/report", response_class=PlainTextResponse)
-        def car_report(estado: str = FQuery("PA"), sandbox: bool = FQuery(True)):
+        def car_report(estado: str = FQuery("PA", pattern=r"^[A-Za-z]{2}$"),
+                       sandbox: bool = FQuery(True)):
             try:
-                fonte = "sintetico"
-                if sandbox:
-                    imoveis = _synthetic_car_data(estado=estado)
-                else:
-                    imoveis = _load_car_cache(estado) or _fetch_car_wfs(estado)
-                    if imoveis:
-                        fonte = "real"
-                    else:
-                        imoveis = _synthetic_car_data(estado=estado)
+                imoveis, origem = _car_inputs(estado.upper(), "", sandbox)
                 engine = CARGraphEngine()
                 redes  = engine.analisar(imoveis)
-                return gerar_relatorio_car(redes, len(imoveis), fonte_dados=fonte)
-            except Exception as e:
-                raise HTTPException(500, str(e))
+                fonte = "sintetico" if sandbox else "real"
+                return gerar_relatorio_car(redes, len(imoveis), fonte_dados=fonte, origem=origem)
+            except CARUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.post("/api/car/refresh")
-        async def car_refresh(background_tasks: BackgroundTasks, estado: str = FQuery("PA")):
-            def _run():
+        def car_refresh(estado: str = FQuery("PA", pattern=r"^[A-Za-z]{2}$")):
+            try:
+                estado = estado.upper()
                 imoveis = _fetch_car_wfs(estado, max_features=1000)
-                logger.info(f"CAR refresh {estado}: {len(imoveis)} imóveis reais")
-            background_tasks.add_task(_run)
-            return {"status": "running", "estado": estado,
-                    "nota": "Verificar resultado em /api/car/analise?sandbox=false em 60s"}
+            except CARUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
+            return {"status": "completed", "estado": estado, "imoveis_recebidos": len(imoveis)}
 
         logger.info("CARGraph: endpoints em /api/car/")
     except ImportError:
@@ -1101,6 +1076,11 @@ def register_endpoints(app) -> None:
 # ══════════════════════════════════════════════════════════════════════
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Análise de grafo dos imóveis no CAR")
+    parser.add_argument("--sandbox", action="store_true", help="Use imóveis simulados")
+    args = parser.parse_args()
     os.environ.setdefault("ENV", "local")
     os.environ.setdefault("SQLITE_PATH", ":memory:")
 
@@ -1108,29 +1088,23 @@ if __name__ == "__main__":
     print("GAIA · Análise de Grafo CAR (v2 — thresholds calibrados)")
     print("="*66)
 
-    print("\n[1] Tentando WFS público do SICAR...")
-    imoveis_reais = _fetch_car_wfs("PA", max_features=200)
-
-    if imoveis_reais:
-        print(f"  ✅ {len(imoveis_reais)} imóveis REAIS carregados do SICAR")
-        imoveis = imoveis_reais
-        fonte = "real"
-    else:
-        print("  ⚠ WFS sem resposta neste ambiente (esperado em sandbox bloqueado).")
-        print("  Usando dados sintéticos calibrados para validar o engine.")
-        imoveis = _synthetic_car_data(estado="PA", n=80)
-        fonte = "sintetico"
+    try:
+        imoveis, origem = _car_inputs("PA", "", args.sandbox)
+    except CARUnavailable as exc:
+        sys.exit(str(exc))
+    fonte = "sintetico" if args.sandbox else "real"
 
     print(f"\n[2] Analisando {len(imoveis)} imóveis...")
     engine = CARGraphEngine()
     redes  = engine.analisar(imoveis)
 
     print(f"\n[3] Relatório:\n")
-    print(gerar_relatorio_car(redes, len(imoveis), fonte_dados=fonte))
+    print(gerar_relatorio_car(redes, len(imoveis), fonte_dados=fonte, origem=origem))
 
     out = {
         "timestamp": datetime.now().isoformat(),
         "fonte_dados": fonte,
+        "origem": origem,
         "n_imoveis": len(imoveis),
         "n_redes": len(redes),
         "redes": [r.to_dict() for r in redes],

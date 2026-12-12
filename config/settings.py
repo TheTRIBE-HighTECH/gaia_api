@@ -2,6 +2,7 @@
 import os
 import logging
 from dataclasses import dataclass, field
+from urllib.parse import quote, urlencode
 
 def setup_logging(level="INFO"):
     fmt = "%(asctime)s [%(levelname)s] %(name)s — %(message)s"
@@ -15,31 +16,50 @@ IS_GCP = os.getenv("K_SERVICE") is not None
 
 @dataclass
 class DBConfig:
-    sqlite_path:    str = os.getenv("SQLITE_PATH", "envmon.db")
-    db_user:        str = os.getenv("DB_USER", "envmon")
-    db_pass:        str = os.getenv("DB_PASS", "")
-    db_name:        str = os.getenv("DB_NAME", "envmon")
-    db_host:        str = os.getenv("DB_HOST", "127.0.0.1")
-    db_port:        int = int(os.getenv("DB_PORT", "5432"))
-    cloud_sql_conn: str = os.getenv("CLOUD_SQL_CONNECTION_NAME", "")
+    sqlite_path:    str = field(default_factory=lambda: os.getenv("SQLITE_PATH", "envmon.db"))
+    db_user:        str = field(default_factory=lambda: os.getenv("DB_USER", "envmon"))
+    db_pass:        str = field(default_factory=lambda: os.getenv("DB_PASS", ""))
+    db_name:        str = field(default_factory=lambda: os.getenv("DB_NAME", "envmon"))
+    db_host:        str = field(default_factory=lambda: os.getenv("DB_HOST", "127.0.0.1"))
+    db_port:        int = field(default_factory=lambda: int(os.getenv("DB_PORT", "5432")))
+    cloud_sql_conn: str = field(default_factory=lambda: os.getenv("CLOUD_SQL_CONNECTION_NAME", ""))
+    backend:        str = field(default_factory=lambda: os.getenv("DB_BACKEND", "auto"))
+    database_url:   str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
 
     @property
-    def use_postgres(self):
-        return IS_GCP or ENV in ("staging", "production")
+    def use_postgres(self) -> bool:
+        backend = self.backend.strip().lower()
+        if backend not in ("auto", "sqlite", "postgres", "postgresql"):
+            raise ValueError("DB_BACKEND deve ser auto, sqlite ou postgresql")
+        if backend != "auto":
+            return backend != "sqlite"
+        return bool(self.database_url or self.cloud_sql_conn) or IS_GCP or ENV.lower() in ("staging", "production")
 
     @property
-    def postgres_url(self):
-        if self.cloud_sql_conn and IS_GCP:
-            socket = f"/cloudsql/{self.cloud_sql_conn}"
-            return f"postgresql+psycopg2://{self.db_user}:{self.db_pass}@/{self.db_name}?host={socket}"
-        return f"postgresql+psycopg2://{self.db_user}:{self.db_pass}@{self.db_host}:{self.db_port}/{self.db_name}"
+    def postgres_url(self) -> str:
+        if self.database_url:
+            driver, separator, address = self.database_url.partition("://")
+            if separator and driver in ("postgres", "postgresql"):
+                return f"postgresql+psycopg2://{address}"
+            return self.database_url
+        user = quote(self.db_user, safe="")
+        password = quote(self.db_pass, safe="")
+        database = quote(self.db_name, safe="")
+        credentials = f"postgresql+psycopg2://{user}:{password}@"
+        if self.cloud_sql_conn:
+            socket = urlencode({"host": f"/cloudsql/{self.cloud_sql_conn}"})
+            return f"{credentials}/{database}?{socket}"
+        host = self.db_host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"{credentials}{host}:{self.db_port}/{database}"
 
 @dataclass
 class APIConfig:
     nasa_api_key:    str = os.getenv("NASA_API_KEY", "DEMO_KEY")
     nasa_firms_key:  str = os.getenv("NASA_FIRMS_KEY", "")
     inpe_base_url:   str = "https://terrabrasilis.dpi.inpe.br"
-    deter_layer:     str = "deter-amz:deter_public"
+    deter_layer:     str = os.getenv("DETER_WFS_LAYER", "deter-amz:deter_amz")
     prodes_layer:    str = "prodes-amazon-nb:yearly_deforestation_biome"
     request_timeout: int = int(os.getenv("REQUEST_TIMEOUT", "30"))
     batch_size:      int = int(os.getenv("BATCH_SIZE", "500"))

@@ -1,0 +1,6 @@
+numpy>=1.26.4,<3
+shapely>=2.0.4,<3
+pyproj>=3.6,<4
+sqlalchemy>=2.0.30,<3
+psycopg2-binary>=2.9.9,<3
+aiohttp>=3.9.5,<4

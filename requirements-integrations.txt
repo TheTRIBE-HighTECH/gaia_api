@@ -1,0 +1,7 @@
+-r requirements.txt
+
+anthropic>=0.34,<1
+opentimestamps-client>=0.8,<1
+web3>=7,<8
+py-solc-x>=2,<3
+earthengine-api>=1,<2

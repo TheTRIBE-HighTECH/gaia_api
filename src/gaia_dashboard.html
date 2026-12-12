@@ -143,7 +143,7 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 <div id="mn">
   <div id="mc">
     <div id="map"></div>
-    <div id="mt"><h2>AMAZONIA · GRILAGEM · QUEIMADAS · HIDRO · PREDICAO HURST</h2><p>DETER/INPE · FIRMS/NASA · CAR/SICAR · ANA/HidroWeb · Hurst/ARFIMA</p></div>
+    <div id="mt"><h2>DEMONSTRAÇÃO · MONITORAMENTO DA AMAZÔNIA</h2><p>Camadas ilustrativas e resultados calculados no navegador</p></div>
     <div id="frpb">
       <div style="color:#FF4500;font-weight:700;font-size:8px;margin-bottom:3px">FIRMS · Fire Radiative Power (MW)</div>
       <div style="display:flex;align-items:center;gap:4px">
@@ -174,9 +174,8 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
   <div style="font-size:9px;font-weight:700;color:#9B5DE5;margin-bottom:10px;letter-spacing:2px">ANALISE INTER-LAYER · IA</div>
 
   <div style="font-size:7.5px;color:#4A3A6A;margin-bottom:10px;line-height:1.7;border-bottom:1px solid #1a0030;padding-bottom:8px">
-    Conecta DETER + CAR + FIRMS + HIDRO + TI + Frentes.<br>
-    Produz hipótese investigativa auditável com base legal.<br>
-    <span style="color:#FF4500">A decisão final e sempre do agente humano.</span>
+    Executa uma demonstração heurística com as camadas ilustrativas do painel.
+    Para consultar a análise com dados persistidos, abra a <a href="/docs">documentação da API</a>.
   </div>
 
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
@@ -198,16 +197,6 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
       style="width:100%;accent-color:#9B5DE5"
       oninput="document.getElementById('ai-raio-val').textContent=this.value+'km'"/>
     <span id="ai-raio-val" style="font-size:7px;color:#9B5DE5">60km</span>
-  </div>
-
-  <div style="margin-bottom:12px;padding:6px;background:#0D0020;border:1px solid #1a0030">
-    <div style="font-size:7px;color:#4A3A6A;margin-bottom:3px">MODO</div>
-    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
-      <input type="radio" name="ai-modo" value="sandbox" checked style="accent-color:#9B5DE5"> Heuristico (offline)
-    </label><br>
-    <label style="font-size:7.5px;color:#CE93D8;cursor:pointer">
-      <input type="radio" name="ai-modo" value="real" style="accent-color:#9B5DE5"> Claude API (requer ANTHROPIC_API_KEY no servidor)
-    </label>
   </div>
 
   <button onclick="rodarAnaliseIA()"
@@ -2056,7 +2045,6 @@ function rodarAnaliseIA(){
   var lat    = parseFloat(document.getElementById('ai-lat').value);
   var lon    = parseFloat(document.getElementById('ai-lon').value);
   var raio   = parseInt(document.getElementById('ai-raio').value);
-  var sandbox= document.querySelector('input[name="ai-modo"]:checked').value==='sandbox';
 
   if(isNaN(lat)||isNaN(lon)){toast('Coordenadas inválidas');return;}
 
@@ -2686,63 +2674,6 @@ renderVazChart(VAZ_PROJETOS[0]);
 (function(){var a=PERM_AREAS[0];var s=calcPermScore(a);renderPermGauge(s);renderPermRadar(a);renderPermVetores(a);renderPermRecomendacao(s,a);})();
 toast('GAIA v15 · cartorial_engine · lavagem fundiária carregada');
 
-// ══════════════════════════════════════════════════════════════════════
-// CONEXÃO API · envmon V14
-// Busca dados reais/sandbox do backend e atualiza variáveis globais.
-// Fallback: continua com dados hardcoded se API indisponível.
-// Configurar base URL via: localStorage.setItem('gaia_api','http://localhost:8080')
-// ou via meta tag: <meta name="api-base" content="http://seu-servidor:8080">
-// ══════════════════════════════════════════════════════════════════════
-(function connectAPI(){
-  // Ordem de prioridade para descobrir a base URL da API:
-  // 1. <meta name="api-base" content="...">  — injetada pelo servidor ao servir o HTML
-  // 2. <body data-api="...">                 — alternativa via atributo
-  // 3. localStorage.gaia_api               — configuração manual do usuário
-  // 4. window.location.origin              — auto-detecção quando servido pelo FastAPI
-  //    (descartado se for file:// ou about:)
-  var base = (document.querySelector('meta[name="api-base"]') || {}).content
-           || document.body.getAttribute('data-api')
-           || (function(){try{return localStorage.getItem('gaia_api');}catch(e){return null;}}())
-           || (location.protocol.startsWith('http') ? location.origin : '')
-           || '';
-  if (!base) return; // protocolo file:// → mantém fallback hardcoded
-
-  var url = base.replace(/\/$/, '') + '/api/dashboard/data?sandbox=true';
-
-  function applyData(d){
-    if (d.PRODES && d.PRODES.length){PRODES=d.PRODES;if(typeof initChart==='function')initChart();}
-    if (d.TIS    && d.TIS.length)   {TIS=d.TIS;    if(map&&typeof rTI==='function')rTI();}
-    if (d.UCS    && d.UCS.length)   {UCS=d.UCS;    if(map&&typeof rUC==='function')rUC();}
-    if (d.FRENTES&& d.FRENTES.length){FRENTES=d.FRENTES;if(map&&typeof rFrentes==='function')rFrentes();}
-    if (d.ALERTAS&& d.ALERTAS.length){ALERTAS=d.ALERTAS;if(map&&typeof rDeter==='function')rDeter();}
-    if (d.REDES  && d.REDES.length) {REDES=d.REDES;if(map&&typeof rCAR==='function')rCAR();}
-    if (d.ESTACOES_HIDRO && d.ESTACOES_HIDRO.length){
-      ESTACOES_HIDRO=d.ESTACOES_HIDRO;if(map&&typeof rHidro==='function')rHidro();}
-    if (d.FEEDBACK_STATS && d.FEEDBACK_STATS.total!==undefined){
-      FEEDBACK_STATS=d.FEEDBACK_STATS;if(typeof renderFeedbackPanel==='function')renderFeedbackPanel();}
-    if (d.ML_ALERTAS && d.ML_ALERTAS.length){
-      ML_ALERTAS=d.ML_ALERTAS;if(typeof rML==='function')rML();}
-    if (d.ML_STATUS)  ML_STATUS=d.ML_STATUS;
-    if (d.SAT_DATA && d.SAT_DATA.length){
-      SAT_DATA=d.SAT_DATA;if(typeof rSat==='function')rSat();}
-    if (d.POL_STATS){
-      POL_STATS=d.POL_STATS;
-      if(d.POL_TOP)  POL_TOP=d.POL_TOP;
-      if(d.POL_REDES)POL_REDES=d.POL_REDES;
-      if(typeof renderPoliticoPanel==='function')renderPoliticoPanel();}
-    if (d.FC && d.FC.length){FC=d.FC;if(map&&typeof rFogo==='function')rFogo();}
-    // CAR_CADEIAS: null no payload → mantém fallback hardcoded
-    toast('✓ GAIA \xb7 API conectada \xb7 dados atualizados');
-    console.info('[GAIA] Dados carregados da API:', base);
-  }
-
-  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  if (ctrl) setTimeout(function(){ctrl.abort();}, 8000);
-  fetch(url, ctrl ? {signal: ctrl.signal} : {})
-    .then(function(r){return r.ok ? r.json() : Promise.reject('HTTP '+r.status);})
-    .then(applyData)
-    .catch(function(e){console.warn('[GAIA] API indisponível, usando fallback:', e);});
-})();
 </script>
 
 </body></html>

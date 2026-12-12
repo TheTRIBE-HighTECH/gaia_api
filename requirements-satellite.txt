@@ -1,0 +1,6 @@
+-r requirements.txt
+
+rasterio>=1.4,<2
+fsspec>=2025.2,<2028
+scikit-image>=0.23,<1
+pystac-client>=0.8,<1

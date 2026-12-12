@@ -17,20 +17,21 @@ Pipeline:
   5. Registrar endpoints FastAPI + layer no dashboard
 
 Fontes de dados reais:
-  · HidroWeb/ANA: https://www.snirh.gov.br/hidroweb/rest/api/documento/gerarTelemetria
+  · HidroWeb/ANA: https://telemetriaws1.ana.gov.br/ServiceANA.asmx?op=HidroSerieHistorica
   · SWOT NASA: earthdata.nasa.gov (requer autenticação)
 
-Fallback: séries sintéticas calibradas com parâmetros reais da Amazônia.
+Modo de demonstração: séries sintéticas calibradas com parâmetros da Amazônia.
 """
 
 import os
 import sys
 import math
-import json
 import hashlib
 import urllib.request
 import urllib.parse
-from datetime import datetime, timedelta
+import xml.etree.ElementTree as ET
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 
@@ -125,7 +126,8 @@ ESTACOES_ANA = [
     },
 ]
 
-HIDROWEB_BASE = "https://www.snirh.gov.br/hidroweb/rest/api"
+HIDROWEB_SERIES = "https://telemetriaws1.ana.gov.br/ServiceANA.asmx/HidroSerieHistorica"
+MAX_SERIES_BYTES = 8 * 1024 * 1024
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -143,7 +145,7 @@ class SerieHidro:
     estado:    str
     datas:     List[str]
     vazao_m3s: List[float]   # m³/s
-    cota_cm:   List[float]   # cm
+    cota_cm:   List[Optional[float]]   # cm
     fonte:     str = "sintetico"
 
     @property
@@ -186,8 +188,8 @@ class HydroAnalysis:
     estacao:         Dict
     serie:           SerieHidro
     hurst_vazao:     float
-    hurst_demat:     float      # H do desmatamento na bacia
-    delta_h:         float      # |H_vazao - H_demat| — divergência
+    hurst_demat:     Optional[float]  # Referência de desmatamento no cenário de demonstração
+    delta_h:         Optional[float]  # |H_vazao - H_demat| quando a referência está disponível
     mfdfa:           MFDFAResult
     dist_vencedora:  DistribuicaoFit
     todas_dist:      List[DistribuicaoFit]
@@ -302,44 +304,75 @@ def _fgn_davies_harte(n: int, H: float, rng) -> np.ndarray:
 # CONECTOR ANA HIDROWEB
 # ══════════════════════════════════════════════════════════════════════
 
+class HidroWebIndisponivel(RuntimeError):
+    """A estação não forneceu uma série real analisável."""
+
+
+def _daily_flows(xml: bytes, station: str, start: date, end: date) -> dict[str, float]:
+    readings = {}
+    for row in ET.fromstring(xml).iterfind(".//{*}SerieHistorica"):
+        if row.findtext("{*}EstacaoCodigo") != station or row.findtext("{*}NivelConsistencia") != "2":
+            continue
+        if row.findtext("{*}MediaDiaria") != "1":
+            continue
+        try:
+            month = date.fromisoformat((row.findtext("{*}DataHora") or "")[:10])
+        except ValueError:
+            continue
+        for day in range(1, monthrange(month.year, month.month)[1] + 1):
+            when = month.replace(day=day)
+            if not start <= when <= end:
+                continue
+            value = row.findtext(f"{{*}}Vazao{day:02d}")
+            if not value:
+                continue
+            try:
+                flow = float(value.replace(",", "."))
+            except ValueError:
+                continue
+            if math.isfinite(flow) and flow >= 0:
+                readings[when.isoformat()] = flow
+    return readings
+
+
 def load_hidroweb(codigo: str, anos_back: int = 5) -> Optional[SerieHidro]:
-    """
-    Busca dados reais da estação via API HidroWeb/ANA.
-    Retorna None se inacessível (sandbox/rede bloqueada).
-    """
+    """Consulta vazões médias diárias consistidas do serviço público ANA."""
     est = next((e for e in ESTACOES_ANA if e["codigo"] == codigo), None)
     if not est:
         return None
 
-    ano_ini = datetime.now().year - anos_back
-    url = (f"{HIDROWEB_BASE}/documento/gerarTelemetria"
-           f"?codigoEstacao={codigo}"
-           f"&dataInicio={ano_ini}-01-01"
-           f"&dataFim={datetime.now().strftime('%Y-%m-%d')}")
+    today = datetime.now(timezone.utc).date()
+    start = date(today.year - anos_back, 1, 1)
+    params = urllib.parse.urlencode({
+        "codEstacao": codigo, "dataInicio": start.strftime("%d/%m/%Y"),
+        "dataFim": today.strftime("%d/%m/%Y"), "tipoDados": 3, "nivelConsistencia": 2,
+    })
     try:
-        req  = urllib.request.Request(url, headers={"User-Agent": "GAIA/2.0"})
-        resp = urllib.request.urlopen(req, timeout=20)
-        data = json.loads(resp.read().decode("utf-8"))
-
-        datas, vazao, cota = [], [], []
-        for rec in data.get("dados", []):
-            datas.append(rec.get("data", "")[:10])
-            vazao.append(float(rec.get("vazao", 0) or 0))
-            cota.append(float(rec.get("cota", 0) or 0))
-
-        if len(datas) < 30:
-            return None
-
-        logger.info(f"HidroWeb: {codigo} — {len(datas)} registros reais")
-        return SerieHidro(
-            codigo=est["codigo"], nome=est["nome"], rio=est["rio"],
-            lat=est["lat"], lon=est["lon"], estado=est["estado"],
-            datas=datas, vazao_m3s=vazao, cota_cm=cota,
-            fonte="ANA/HidroWeb-real",
-        )
-    except Exception as e:
-        logger.warning(f"HidroWeb {codigo} inacessível: {e} — usando sintético")
+        req = urllib.request.Request(f"{HIDROWEB_SERIES}?{params}", headers={"User-Agent": "GAIA/3.0"})
+        with urllib.request.urlopen(req, timeout=20) as response:
+            xml = response.read(MAX_SERIES_BYTES + 1)
+        if len(xml) > MAX_SERIES_BYTES:
+            raise ValueError("Resposta da ANA excedeu o limite")
+        readings = _daily_flows(xml, codigo, start, today)
+    except (OSError, ValueError, ET.ParseError) as exc:
+        logger.warning("ANA HidroWeb %s indisponível (%s)", codigo, type(exc).__name__)
         return None
+
+    runs = []
+    for day in sorted(readings):
+        if not runs or date.fromisoformat(day) - date.fromisoformat(runs[-1][-1]) != timedelta(days=1):
+            runs.append([])
+        runs[-1].append(day)
+    days = max(runs, key=lambda run: (len(run), run[-1]), default=[])
+    if len(days) < 30:
+        return None
+    logger.info("ANA HidroWeb %s: %d vazões médias diárias consistidas", codigo, len(days))
+    return SerieHidro(
+        codigo=est["codigo"], nome=est["nome"], rio=est["rio"],
+        lat=est["lat"], lon=est["lon"], estado=est["estado"],
+        datas=days, vazao_m3s=[readings[day] for day in days],
+        cota_cm=[None] * len(days), fonte="ANA/HidroWeb-real",
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -575,10 +608,7 @@ def backtest_distribuicao(x: np.ndarray) -> Tuple[DistribuicaoFit, List[Distribu
 # ══════════════════════════════════════════════════════════════════════
 
 def hurst_demat_para_bacia(estacao: Dict) -> float:
-    """
-    Calcula Hurst da série de desmatamento para a bacia da estação.
-    Usa PRODES histórico ponderado pela área de desmatamento da bacia.
-    """
+    """Calcula uma referência ilustrativa a partir de totais regionais do PRODES."""
     # PRODES histórico (km²/ano) — dados reais 2000-2025
     prodes = np.array([
         18226, 18165, 21651, 25396, 27772, 19014, 14286, 11651,
@@ -593,8 +623,7 @@ def hurst_demat_para_bacia(estacao: Dict) -> float:
 
     if HAS_FRACTAL:
         try:
-            result = estimate_hurst(serie_ponderada)
-            return float(result.get("H_mean", 0.72))
+            return float(estimate_hurst(serie_ponderada))
         except Exception:
             pass
 
@@ -700,10 +729,11 @@ class HydroEngine:
         logger.info(f"HydroEngine: analisando {estacao['nome']} ({estacao['rio']})")
 
         # 1. Carregar série
-        serie = None
         if usar_real:
             serie = load_hidroweb(estacao["codigo"], anos_back=n_anos)
-        if serie is None:
+            if serie is None:
+                raise HidroWebIndisponivel(f"Sem série válida para a estação {estacao['codigo']}.")
+        else:
             serie = generate_synthetic_hydro(estacao, n_anos=n_anos)
 
         Q = serie.array
@@ -713,15 +743,14 @@ class HydroEngine:
             try:
                 # Usar retornos log (diferenças) para evitar inflação do H por tendência
                 Q_ret = np.diff(np.log(Q + 1))
-                h_result = estimate_hurst(Q_ret)
-                H_vazao  = float(h_result.get("H_mean", 0.70))
+                H_vazao = float(estimate_hurst(Q_ret))
             except Exception:
                 H_vazao = float(np.clip(hurst_rs(Q), 0.01, 0.99))
         else:
             H_vazao = 0.70
 
-        # 3. Hurst do desmatamento na bacia
-        H_demat = hurst_demat_para_bacia(estacao)
+        # Totais regionais escalonados não substituem observações por bacia.
+        H_demat = None if usar_real else hurst_demat_para_bacia(estacao)
 
         # 4. MFDFA
         mfdfa_result = mfdfa(Q)
@@ -732,19 +761,27 @@ class HydroEngine:
                     f"(AIC={dist_venc.aic}, α={dist_venc.expoente})")
 
         # 6. Nível de alerta
-        nivel, tem_alerta, interp = nivel_alerta(
-            H_vazao, H_demat, mfdfa_result.delta_h
-        )
+        if H_demat is None:
+            nivel, tem_alerta = "INDETERMINADO", False
+            interp = "Indicadores de vazão observados. Comparação indisponível sem uma série de desmatamento da bacia."
+        else:
+            nivel, tem_alerta, interp = nivel_alerta(H_vazao, H_demat, mfdfa_result.delta_h)
 
         # 7. Predição 90 dias
         pred = prever_90d(serie, H_vazao, dist_venc)
+        base_date = date.fromisoformat(serie.datas[-1])
+        horizon_end = base_date + timedelta(days=90)
+        pred.update(
+            data_base=base_date.isoformat(), fim_horizonte=horizon_end.isoformat(),
+            horizonte_encerrado=horizon_end < datetime.now(timezone.utc).date(),
+        )
 
         return HydroAnalysis(
             estacao=estacao,
             serie=serie,
             hurst_vazao=round(H_vazao, 4),
-            hurst_demat=round(H_demat, 4),
-            delta_h=round(abs(H_vazao - H_demat), 4),
+            hurst_demat=round(H_demat, 4) if H_demat is not None else None,
+            delta_h=round(abs(H_vazao - H_demat), 4) if H_demat is not None else None,
             mfdfa=mfdfa_result,
             dist_vencedora=dist_venc,
             todas_dist=todas_dist,
@@ -770,6 +807,8 @@ class HydroEngine:
                 )
             except Exception as e:
                 logger.error(f"  {est['nome']}: erro — {e}")
+        if usar_real and not resultados:
+            raise HidroWebIndisponivel("Nenhuma estação forneceu uma série válida.")
         return resultados
 
 
@@ -782,32 +821,33 @@ def gerar_relatorio_hidro(analises: List[HydroAnalysis]) -> str:
         "╔══════════════════════════════════════════════════════════════════╗",
         "║    ANÁLISE HIDROLÓGICA · AMAZÔNIA · ENGINE GAIA                  ║",
         f"║    {now:<62}║",
-        "║    Fonte: ANA/HidroWeb · MFDFA · Lévy Backtest                   ║",
         "╚══════════════════════════════════════════════════════════════════╝",
         "",
+        f"  Fontes das séries   : {', '.join(sorted({a.serie.fonte for a in analises})) or 'sem séries'}",
         f"  Estações analisadas : {len(analises)}",
         f"  CRÍTICO             : {len(criticos)}",
         f"  ALTERADO            : {len(alterados)}",
         "",
         "━"*66,
-        "  ESTAÇÕES COM ALERTA",
+        "  ESTAÇÕES ANALISADAS",
         "━"*66,
     ]
     for a in analises:
-        if not a.alerta_hidro:
-            continue
+        referencia = "indisponível" if a.hurst_demat is None else str(a.hurst_demat)
         lines += [
             f"\n  [{a.nivel_alerta}] {a.estacao['nome']} · {a.estacao['rio']}",
             f"    H_vazão  : {a.hurst_vazao}",
-            f"    H_demat  : {a.hurst_demat}",
+            f"    H_demat  : {referencia}",
             f"    Δh MFDFA : {a.mfdfa.delta_h} — {a.mfdfa.regime}",
             f"    Dist.    : {a.dist_vencedora.nome} · α={a.dist_vencedora.expoente}",
             f"    AIC      : {a.dist_vencedora.aic}",
             f"    TIs      : {', '.join(a.estacao.get('impacto_ti', [])) or 'Nenhuma'}",
             f"    Hash     : {a.hash_analise}",
-            f"    Predição : {a.predicao_90d['vazao_media_m3s']} m³/s (90d) "
+            f"    Projeção de {a.predicao_90d['data_base']} a {a.predicao_90d['fim_horizonte']}"
+            f"{' (horizonte encerrado)' if a.predicao_90d['horizonte_encerrado'] else ''}: "
+            f"{a.predicao_90d['vazao_media_m3s']} m³/s "
             f"IC90: [{a.predicao_90d['ic_90pct_inf']}, {a.predicao_90d['ic_90pct_sup']}]",
-            f"    → {a.interpretacao[:80]}",
+            f"    → {a.interpretacao}",
         ]
 
     lines += [
@@ -819,7 +859,7 @@ def gerar_relatorio_hidro(analises: List[HydroAnalysis]) -> str:
         "  · MFDFA q∈{-4,-3,-2,-1,0.5,1,2,3,4}: espectro multifractal",
         "  · Backtest: Normal, Lévy estável, Pareto GP, Log-Normal",
         "  · Seleção por AIC (Akaike Information Criterion)",
-        "  · Correlação H(vazão) × H(desmatamento PRODES)",
+        "  · Cenário de demonstração usa referência regional ilustrativa de desmatamento",
         "  · Predição ARFIMA 90 dias com IC da distribuição vencedora",
         "",
         "╔══════════════════════════════════════════════════════════════════╗",
@@ -856,13 +896,20 @@ def register_endpoints(app) -> None:
 
                 return {
                     "timestamp": datetime.now().isoformat(),
+                    "sandbox": sandbox,
                     "estacoes":  len(analises),
                     "criticos":  sum(1 for a in analises if a.nivel_alerta == "CRÍTICO"),
                     "alterados": sum(1 for a in analises if a.nivel_alerta == "ALTERADO"),
                     "analises":  [a.to_dict() for a in analises],
+                    "estacoes_indisponiveis": sorted(
+                        {est["codigo"] for est in ESTACOES_ANA} -
+                        {a.estacao["codigo"] for a in analises}
+                    ) if codigo == "todas" else [],
                 }
             except HTTPException:
                 raise
+            except HidroWebIndisponivel as exc:
+                raise HTTPException(503, str(exc)) from exc
             except Exception as e:
                 raise HTTPException(500, str(e))
 
@@ -873,6 +920,8 @@ def register_endpoints(app) -> None:
                 engine   = HydroEngine()
                 analises = engine.analisar_todas(usar_real=not sandbox)
                 return gerar_relatorio_hidro(analises)
+            except HidroWebIndisponivel as exc:
+                raise HTTPException(503, str(exc)) from exc
             except Exception as e:
                 raise HTTPException(500, str(e))
 

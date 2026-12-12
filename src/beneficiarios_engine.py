@@ -82,6 +82,10 @@ CNJ_BASE     = "https://datajud.cnj.jus.br/api_publica"
 BRASILABERTO = "https://www.receitaws.com.br/v1/cnpj"  # mirror público
 
 
+class BeneficiariosUnavailable(RuntimeError):
+    """A análise exige um vínculo verificável entre os imóveis e seus titulares."""
+
+
 # ══════════════════════════════════════════════════════════════════════
 # MODELOS DE DADOS
 # ══════════════════════════════════════════════════════════════════════
@@ -203,6 +207,7 @@ class RedebeneficiariaReport:
     creditos_redd:   float   # créditos REDD+ destruídos (ton CO2eq)
 
     hash_relatorio:  str = ""
+    sandbox:         bool = False
 
     def __post_init__(self):
         rec = "|".join(b.hash_registro for b in self.beneficiarios)
@@ -211,6 +216,7 @@ class RedebeneficiariaReport:
     def to_text(self) -> str:
         criticos = [b for b in self.beneficiarios if b.nivel() == "CRÍTICO"]
         altos    = [b for b in self.beneficiarios if b.nivel() == "ALTO"]
+        fonte = "DADOS SINTÉTICOS — cenário de demonstração." if self.sandbox else "Dados observacionais."
         lines = [
             "╔══════════════════════════════════════════════════════════════════╗",
             "║    GAIA · REDE DE BENEFICIÁRIOS · ANÁLISE ECONÔMICA              ║",
@@ -218,6 +224,8 @@ class RedebeneficiariaReport:
             "║    CONFIDENCIAL — Para uso exclusivo de autoridades competentes   ║",
             "╚══════════════════════════════════════════════════════════════════╝",
             "",
+            f"  {fonte}",
+            "  Os resultados representam hipóteses para revisão.",
             f"  Rede CAR           : {self.rede_car_id}",
             f"  Estado/Área        : {self.estado} · {self.area_ha:,.0f} ha",
             f"  Hash do relatório  : {self.hash_relatorio[:32]}",
@@ -252,11 +260,11 @@ class RedebeneficiariaReport:
                 f"    Hash          : {b.hash_registro}",
             ]
             if b.doacoes:
-                lines.append(f"    Doações TSE   : {len(b.doacoes)} registro(s)")
+                lines.append(f"    Doações       : {len(b.doacoes)} registro(s)")
                 for d in b.doacoes[:2]:
                     lines.append(f"      → R${d.valor:,.2f} para {d.candidato} ({d.partido}) — {d.cargo}/{d.ano}")
             if b.artigos:
-                lines.append(f"    Base legal    :")
+                lines.append("    Hipóteses legais para revisão:")
                 for art in b.artigos:
                     lines.append(f"      · {art}")
 
@@ -279,9 +287,7 @@ class RedebeneficiariaReport:
             "  · Lei Complementar 135/2010 (Lei da Ficha Limpa) — candidatos",
             "",
             "╔══════════════════════════════════════════════════════════════════╗",
-            "║  AVISO LEGAL: Dados são de fontes públicas. CPFs completos       ║",
-            "║  requerem autorização judicial. Este relatório é hipótese        ║",
-            "║  investigativa — validação humana obrigatória antes de ação.     ║",
+            "║  ANÁLISE EXPLORATÓRIA — requer validação dos dados e vínculos.    ║",
             "╚══════════════════════════════════════════════════════════════════╝",
         ]
         return "\n".join(lines)
@@ -547,7 +553,7 @@ def _uf_to_trf(uf: str) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════
-# DADOS SINTÉTICOS (fallback calibrado com padrões reais documentados)
+# DADOS SINTÉTICOS DE DEMONSTRAÇÃO
 # ══════════════════════════════════════════════════════════════════════
 
 def _sintetico_empresas(estado: str, rng) -> List[Empresa]:
@@ -843,58 +849,27 @@ class BeneficiariosEngine:
         municipio: str   = "",
         sandbox:   bool  = True,
         seed:      int   = 42,
+        *,
+        persistir: bool  = False,
     ) -> RedebeneficiariaReport:
-        """
-        Analisa uma rede CAR e identifica os beneficiários.
-
-        Em produção (sandbox=False):
-          1. Buscar CNPJs registrados nos imóveis da rede
-          2. Consultar Receita Federal para quadro societário
-          3. Cruzar sócios com TSE
-          4. Cruzar com CNJ
-
-        Em sandbox:
-          Dados sintéticos calibrados com padrões reais.
-        """
+        """Demonstra a triagem. O modo real exige identificadores verificados da rede."""
+        if not sandbox:
+            raise BeneficiariosUnavailable(
+                "A análise real de beneficiários requer uma fonte que vincule os imóveis da rede a seus titulares."
+            )
         logger.info(f"BeneficiariosEngine: {rede_id} | {estado} | {area_ha:.0f}ha")
 
         rng = np.random.default_rng(seed)
-
-        if sandbox:
-            logger.info("  Modo sandbox — dados sintéticos calibrados")
-            empresas   = _sintetico_empresas(estado, rng)
-            doacoes    = _sintetico_doacoes(empresas, area_ha, rng)
-            processos  = _sintetico_processos(estado, area_ha, rng)
-            titulares_cnj = []
-        else:
-            logger.info("  Modo real — consultando CNJ DataJud + APIs públicas")
-
-            # 1. CNJ DataJud — processos fundiários na área
-            #    Entrega titulares sem precisar de convênio SICAR
-            titulares_cnj = self._buscar_titulares_cnj(estado, lat, lon)
-            processos     = self._buscar_processos_reais(estado, lat, lon)
-
-            # 2. Receita Federal — quadro societário
-            empresas = self._buscar_empresas_reais(estado)
-
-            # 3. TSE — doações eleitorais
-            doacoes = self._buscar_doacoes_reais(empresas)
-
-            # 4. DOU — regularizações fundiárias INCRA
-            dou_pubs = buscar_dou_fundiario(estado, municipio or estado)
-            logger.info(f"  DOU: {len(dou_pubs)} publicações fundiárias")
-
-            # Fallback sintético se todas as APIs falharam
-            if not empresas and not titulares_cnj:
-                logger.warning("  Todas APIs inacessiveis neste ambiente. Rodar no Cloud Shell.")
-                empresas  = _sintetico_empresas(estado, rng)
-                doacoes   = _sintetico_doacoes(empresas, area_ha, rng)
-                processos = _sintetico_processos(estado, area_ha, rng)
+        empresas = _sintetico_empresas(estado, rng)
+        doacoes = _sintetico_doacoes(empresas, area_ha, rng)
+        processos = _sintetico_processos(estado, area_ha, rng)
 
         # Construir grafo de beneficiários
         beneficiarios = construir_grafo_beneficiarios(
             empresas, doacoes, processos, n_imoveis, area_ha
         )
+        for beneficiario in beneficiarios:
+            beneficiario.fontes = ["sandbox/synthetic"]
 
         # Quantificar dano
         valor, co2, redd = quantificar_dano(area_ha, estado)
@@ -912,9 +887,11 @@ class BeneficiariosEngine:
             valor_estimado=valor,
             co2_ton=co2,
             creditos_redd=redd,
+            sandbox=True,
         )
 
-        self._salvar(report)
+        if persistir:
+            self._salvar(report)
 
         logger.info(
             f"  {len(beneficiarios)} beneficiários | "
@@ -1030,6 +1007,9 @@ def register_endpoints(app) -> None:
                     rede_id, estado, area_ha, n_imoveis, sandbox=sandbox
                 )
                 return {
+                    "sandbox":            report.sandbox,
+                    "fonte_dados":        "sandbox/synthetic",
+                    "tipo_resultado":    "hipotese_investigativa",
                     "rede_car_id":       report.rede_car_id,
                     "n_beneficiarios":   len(report.beneficiarios),
                     "n_empresas":        len(report.empresas),
@@ -1041,8 +1021,8 @@ def register_endpoints(app) -> None:
                     "hash_relatorio":    report.hash_relatorio[:32],
                     "beneficiarios":     [asdict(b) for b in report.beneficiarios],
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except BeneficiariosUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.get("/api/beneficiarios/report", response_class=PlainTextResponse)
         def benef_report(
@@ -1058,8 +1038,8 @@ def register_endpoints(app) -> None:
                     rede_id, estado, area_ha, n_imoveis, sandbox=sandbox
                 )
                 return report.to_text()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except BeneficiariosUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
 
         @app.get("/api/beneficiarios/economico")
         def benef_economico(

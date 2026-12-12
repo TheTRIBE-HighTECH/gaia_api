@@ -33,9 +33,11 @@ import math
 import json
 import hashlib
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
+from uuid import uuid4
 
 import numpy as np
 
@@ -54,23 +56,11 @@ except ImportError:
 
 # Tentar importar módulos GAIA
 try:
-    from hydro_engine import ESTACOES_ANA, HydroEngine, generate_synthetic_hydro
+    from hydro_engine import ESTACOES_ANA
     HAS_HYDRO = True
 except ImportError:
     HAS_HYDRO = False
     logger.warning("hydro_engine não disponível")
-
-try:
-    from car_graph import CARGraphEngine, _synthetic_car_data
-    HAS_CAR = True
-except ImportError:
-    HAS_CAR = False
-
-try:
-    from fractal_engine import estimate_hurst
-    HAS_FRACTAL = True
-except ImportError:
-    HAS_FRACTAL = False
 
 # Anthropic SDK
 try:
@@ -81,9 +71,15 @@ except ImportError:
     logger.warning("anthropic SDK não instalado: pip install anthropic")
 
 ANTHROPIC_MODEL = "claude-sonnet-4-6"
-CAR_CACHE_PATH  = os.getenv("CAR_CACHE", "/tmp/gaia_car_cache.db")
-HIDRO_DB_PATH   = os.getenv("HIDRO_DB",  "/tmp/gaia_hidro.db")
 REPORT_DB_PATH  = os.getenv("REPORT_DB", "/tmp/gaia_reports.db")
+
+
+class AnaliseIndisponivel(RuntimeError):
+    """A análise real não dispõe de um provedor ou de um contexto validado."""
+
+
+class RespostaIAInvalida(RuntimeError):
+    """O provedor de IA não retornou um relatório utilizável."""
 
 # ── Dados de referência (TIs e Frentes — sempre em memória) ───────────
 TERRAS_INDIGENAS = [
@@ -144,25 +140,29 @@ class ContextoEvento:
 
     # Layer Frentes
     frentes_proximas: List[Dict] = field(default_factory=list)
+    sandbox: bool = True
+    camadas_indisponiveis: List[str] = field(default_factory=list)
 
     def to_prompt_json(self) -> str:
         """Serializa o contexto para o prompt da IA — formato legível e estruturado"""
         return json.dumps({
             "ponto_analise": {"lat": self.lat, "lon": self.lon, "raio_km": self.raio_km},
             "timestamp": self.timestamp,
+            "sandbox": self.sandbox,
+            "camadas_indisponiveis": self.camadas_indisponiveis,
             "layers": {
                 "DETER": {
-                    "descricao": "Alertas de desmatamento do INPE",
+                    "descricao": "Registros simulados de desmatamento" if self.sandbox else "Alertas DETER persistidos no GAIA",
                     "n_alertas":  len(self.alertas_deter),
                     "dados":      self.alertas_deter,
                 },
                 "CAR": {
-                    "descricao": "Redes de grilagem detectadas no Cadastro Ambiental Rural",
+                    "descricao": "Exemplos simulados de redes CAR" if self.sandbox else "Redes CAR",
                     "n_redes":   len(self.redes_car),
                     "dados":     self.redes_car,
                 },
                 "FIRMS": {
-                    "descricao": "Focos de calor VIIRS/NASA (Fire Radiative Power em MW)",
+                    "descricao": "Focos de calor simulados" if self.sandbox else "Focos de calor VIIRS/NASA",
                     "n_focos":   len(self.focos_fogo),
                     "dados":     self.focos_fogo[:20],  # limitar para o prompt
                 },
@@ -221,6 +221,8 @@ class InvestigativeReport:
     modelo_ia:         str
     contexto_hash:     str    # hash do contexto que gerou este relatório
     hash_relatorio:    str = ""
+    sandbox:          bool = True
+    camadas_indisponiveis: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         rec = f"{self.id}|{self.hipotese}|{self.contexto_hash}"
@@ -230,15 +232,17 @@ class InvestigativeReport:
         return asdict(self)
 
     def to_text(self) -> str:
-        """Versão em texto para o relatório oficial"""
+        """Versão em texto do relatório analítico."""
         lines = [
             "╔══════════════════════════════════════════════════════════════════╗",
             "║    GAIA · RELATÓRIO INVESTIGATIVO INTER-LAYER · IA               ║",
             f"║    {self.gerado_em:<62}║",
-            "║    MODELO: Claude · TheTRIBE · gaiamother                        ║",
             "╚══════════════════════════════════════════════════════════════════╝",
             "",
             f"  ID              : {self.id}",
+            f"  Modo            : {'SIMULAÇÃO' if self.sandbox else 'dados observados'}",
+            f"  Modelo          : {self.modelo_ia}",
+            f"  Camadas indisponíveis: {', '.join(self.camadas_indisponiveis) or 'nenhuma'}",
             f"  Localização     : {self.lat:.4f}°, {self.lon:.4f}°",
             f"  Raio analisado  : {self.raio_km} km",
             f"  Hash relatório  : {self.hash_relatorio[:32]}",
@@ -305,25 +309,28 @@ def haversine(lat1, lon1, lat2, lon2) -> float:
 
 class ContextAssembler:
     """
-    Coleta dados de todos os layers dentro de um raio ao redor de um ponto.
-    DETERMINÍSTICO — apenas dados reais do banco, nunca inventa.
+    Monta contexto observado ou um cenário de demonstração para um raio.
     """
 
     def __init__(self, raio_km: float = 50):
         self.raio_km = raio_km
 
-    def montar(self, lat: float, lon: float) -> ContextoEvento:
+    def montar(self, lat: float, lon: float, *, sandbox: bool = True) -> ContextoEvento:
         ctx = ContextoEvento(
             lat=lat, lon=lon, raio_km=self.raio_km,
-            timestamp=datetime.now().isoformat(),
+            timestamp=datetime.now().isoformat(), sandbox=sandbox,
         )
 
-        ctx.tis_proximas     = self._tis_proximas(lat, lon)
-        ctx.frentes_proximas = self._frentes_proximas(lat, lon)
-        ctx.alertas_deter    = self._alertas_deter(lat, lon)
-        ctx.redes_car        = self._redes_car(lat, lon)
-        ctx.focos_fogo       = self._focos_fogo(lat, lon)
-        ctx.estacoes_hidro   = self._estacoes_hidro(lat, lon)
+        if sandbox:
+            ctx.tis_proximas = self._tis_proximas(lat, lon)
+            ctx.frentes_proximas = self._frentes_proximas(lat, lon)
+            ctx.alertas_deter = self._alertas_deter_demo(lat, lon)
+            ctx.redes_car = self._redes_car(lat, lon)
+            ctx.focos_fogo = self._focos_fogo(lat, lon)
+            ctx.estacoes_hidro = self._estacoes_hidro(lat, lon)
+        else:
+            ctx.alertas_deter = self._alertas_deter_real(lat, lon)
+            ctx.camadas_indisponiveis = ["CAR", "FIRMS", "HIDRO", "TERRAS_INDIGENAS", "FRENTES_EXPANSAO"]
 
         logger.info(
             f"ContextAssembler: lat={lat:.4f} lon={lon:.4f} raio={self.raio_km}km | "
@@ -338,7 +345,7 @@ class ContextAssembler:
         for ti in TERRAS_INDIGENAS:
             dist = haversine(lat, lon, ti["lat"], ti["lon"])
             if dist <= self.raio_km * 2:  # TIs numa faixa maior (impacto indireto)
-                result.append({**ti, "dist_km": round(dist, 1)})
+                result.append({**ti, "dist_km": round(dist, 1), "fonte": "sandbox/referencia_aproximada"})
         return sorted(result, key=lambda x: x["dist_km"])
 
     def _frentes_proximas(self, lat, lon) -> List[Dict]:
@@ -362,12 +369,26 @@ class ContextAssembler:
                     "se_aproxima": aprox,
                     "meses_ate_ponto": meses,
                     "persistente": f["hurst"] > 0.6,
+                    "fonte": "sandbox/synthetic",
                 })
         return sorted(result, key=lambda x: x["dist_km"])
 
-    def _alertas_deter(self, lat, lon) -> List[Dict]:
-        """Busca alertas DETER do banco local"""
-        # Alertas calibrados (dados reais do DETER em áreas críticas)
+    def _alertas_deter_real(self, lat, lon) -> List[Dict]:
+        if __package__:
+            from .database import db
+        else:
+            from database import db
+        result = []
+        for alerta in db.get_alerts_for_report(days=90, sandbox=False):
+            if not (alerta.get("fonte") or "").upper().startswith("DETER"):
+                continue
+            dist = haversine(lat, lon, alerta["lat"], alerta["lon"])
+            if dist <= self.raio_km:
+                result.append({**alerta, "dist_km": round(dist, 1)})
+        return sorted(result, key=lambda alerta: alerta["dist_km"])[:100]
+
+    def _alertas_deter_demo(self, lat, lon) -> List[Dict]:
+        """Seleciona os alertas do cenário de demonstração."""
         alertas_ref = [
             {"id":"ALT-2023-00001","lat":-4.5,"lon":-53.8,"area_ha":2840,"nivel":"CRITICO","estado":"PA","overlap_ti":"Kayapo","tipo":"grilagem_agro","score":0.91},
             {"id":"ALT-2023-00002","lat":-5.2,"lon":-55.0,"area_ha":1920,"nivel":"CRITICO","estado":"PA","overlap_ti":None,"tipo":"agro_ilegal","score":0.88},
@@ -376,25 +397,11 @@ class ContextAssembler:
             {"id":"ALT-2023-00005","lat":-6.5,"lon":-52.0,"area_ha":3100,"nivel":"ALTO",   "estado":"PA","overlap_ti":None,"tipo":"grilagem_agro","score":0.72},
             {"id":"ALT-2023-00006","lat":-2.8,"lon":-52.7,"area_ha":142, "nivel":"CRITICO","estado":"PA","overlap_ti":"Ituna/Itata","tipo":"agro_ilegal","score":0.93},
         ]
-        # Tentar banco real
-        try:
-            conn = sqlite3.connect(os.getenv("SQLITE_PATH", "/tmp/gaia.db"))
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute("""
-                SELECT * FROM alertas WHERE 1=1
-                ORDER BY score DESC LIMIT 100
-            """).fetchall()
-            conn.close()
-            if rows:
-                alertas_ref = [dict(r) for r in rows]
-        except Exception:
-            pass
-
         result = []
         for a in alertas_ref:
             dist = haversine(lat, lon, float(a["lat"]), float(a["lon"]))
             if dist <= self.raio_km:
-                result.append({**a, "dist_km": round(dist, 1)})
+                result.append({**a, "dist_km": round(dist, 1), "fonte": "sandbox/synthetic"})
         return sorted(result, key=lambda x: x["dist_km"])
 
     def _redes_car(self, lat, lon) -> List[Dict]:
@@ -406,22 +413,11 @@ class ContextAssembler:
             {"id":"REDE-CAR-004","lat":-3.8,"lon":-46.5,"n_imoveis":4, "area_ha":890, "score":0.74,"anomalias":["sobreposicao","fragmentacao"]},
             {"id":"REDE-CAR-005","lat":-6.5,"lon":-52.0,"n_imoveis":7, "area_ha":3100,"score":0.65,"anomalias":["fragmentacao"]},
         ]
-        # Tentar banco CAR real
-        try:
-            conn = sqlite3.connect(CAR_CACHE_PATH)
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute("SELECT * FROM car_imoveis LIMIT 200").fetchall()
-            conn.close()
-            if rows:
-                redes_ref = [dict(r) for r in rows]
-        except Exception:
-            pass
-
         result = []
         for r in redes_ref:
             dist = haversine(lat, lon, float(r["lat"]), float(r["lon"]))
             if dist <= self.raio_km:
-                result.append({**r, "dist_km": round(dist, 1)})
+                result.append({**r, "dist_km": round(dist, 1), "fonte": "sandbox/synthetic"})
         return sorted(result, key=lambda x: x.get("score", 0), reverse=True)
 
     def _focos_fogo(self, lat, lon) -> List[Dict]:
@@ -444,7 +440,7 @@ class ContextAssembler:
                 "frp_mw": round(frp, 1),
                 "intensidade": "EXTREMO" if frp > 1000 else "ALTO" if frp > 500 else "MÉDIO" if frp > 150 else "BAIXO",
                 "dist_km": round(haversine(lat, lon, lat+dlat, lon+dlon), 1),
-                "fonte": "FIRMS/VIIRS/NASA",
+                "fonte": "sandbox/synthetic",
             })
         # Focos dentro do raio, ordenados por FRP
         result = [f for f in focos if f["dist_km"] <= self.raio_km]
@@ -454,28 +450,6 @@ class ContextAssembler:
         """Análise hidrológica das estações próximas"""
         result = []
 
-        # Tentar banco real
-        try:
-            conn = sqlite3.connect(HIDRO_DB_PATH)
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute("""
-                SELECT * FROM hidro_analise
-                ORDER BY analisado_em DESC
-            """).fetchall()
-            conn.close()
-            if rows:
-                for r in rows:
-                    rdict = dict(r)
-                    dist  = haversine(lat, lon, float(rdict["lat"]), float(rdict["lon"]))
-                    if dist <= self.raio_km * 5:  # hidrologia tem influência maior
-                        rdict["dist_km"] = round(dist, 1)
-                        rdict["tis"] = json.loads(rdict.get("tis","[]"))
-                        result.append(rdict)
-                return sorted(result, key=lambda x: x["dist_km"])
-        except Exception:
-            pass
-
-        # Fallback: dados calibrados
         if HAS_HYDRO:
             for est in ESTACOES_ANA:
                 dist = haversine(lat, lon, est["lat"], est["lon"])
@@ -496,7 +470,7 @@ class ContextAssembler:
                         "dist_alpha": 2.0,
                         "nivel_alerta": "CRITICO",
                         "tis": est.get("impacto_ti", []),
-                        "nota": "dados sintéticos — popular via populate_hidroweb.py",
+                        "fonte": "sandbox/synthetic",
                     })
         return sorted(result, key=lambda x: x["dist_km"])
 
@@ -515,6 +489,7 @@ REGRAS ABSOLUTAS:
 3. Separe claramente o que é EVIDÊNCIA (dado concreto) do que é HIPÓTESE (interpretação).
 4. Se os layers não tiverem dados suficientes para uma hipótese sólida, diga isso.
 5. Incertezas e limitações devem ser declaradas — nunca as omita.
+6. Se uma camada estiver em camadas_indisponiveis, não infira ausência de eventos a partir dela nem proponha conexões que dependam dessa camada.
 
 LAYERS DISPONÍVEIS:
 - DETER: Alertas de desmatamento do INPE com área, tipo, score de risco
@@ -565,18 +540,11 @@ class AnalysisEngine:
 
     def __init__(self, api_key: Optional[str] = None):
         self.api_key   = api_key or os.getenv("ANTHROPIC_API_KEY", "")
-        self.assembler = ContextAssembler()
         self._init_report_db()
 
-        if not self.api_key:
-            logger.warning(
-                "ANTHROPIC_API_KEY não configurada. "
-                "Definir via: export ANTHROPIC_API_KEY=sk-ant-..."
-            )
-
     def _init_report_db(self):
-        try:
-            conn = sqlite3.connect(REPORT_DB_PATH)
+        with closing(sqlite3.connect(REPORT_DB_PATH)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS investigative_reports (
                     id              TEXT PRIMARY KEY,
@@ -596,13 +564,13 @@ class AnalysisEngine:
                     modelo_ia       TEXT,
                     contexto_hash   TEXT,
                     hash_relatorio  TEXT,
-                    status          TEXT DEFAULT 'pendente'
+                    status          TEXT DEFAULT 'pendente',
+                    sandbox         INTEGER
                 )
             """)
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            logger.warning(f"Report DB: {e}")
+            colunas = {row[1] for row in conn.execute("PRAGMA table_info(investigative_reports)")}
+            if "sandbox" not in colunas:
+                conn.execute("ALTER TABLE investigative_reports ADD COLUMN sandbox INTEGER")
 
     def analisar_evento(
         self,
@@ -617,14 +585,17 @@ class AnalysisEngine:
         """
         logger.info(f"AnalysisEngine: lat={lat:.4f} lon={lon:.4f} raio={raio_km}km")
 
-        # 1. Montar contexto
-        self.assembler.raio_km = raio_km
-        ctx = self.assembler.montar(lat, lon)
+        if not sandbox and (not self.api_key or not HAS_ANTHROPIC):
+            raise AnaliseIndisponivel("Provedor de IA não configurado nesta instalação.")
+
+        ctx = ContextAssembler(raio_km).montar(lat, lon, sandbox=sandbox)
+        if not sandbox and not ctx.alertas_deter:
+            raise AnaliseIndisponivel("Sem alertas DETER observados no raio nos últimos 90 dias.")
 
         # 2. Hash do contexto (para auditoria)
         ctx_str     = ctx.to_prompt_json()
         ctx_hash    = hashlib.sha256(ctx_str.encode()).hexdigest()[:32]
-        report_id   = f"GAIA-AI-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        report_id   = f"GAIA-AI-{uuid4().hex}"
 
         logger.info(f"  Contexto montado — hash: {ctx_hash}")
         logger.info(f"  Layers: {len(ctx.alertas_deter)} DETER, "
@@ -632,7 +603,7 @@ class AnalysisEngine:
                     f"{len(ctx.estacoes_hidro)} HIDRO, {len(ctx.tis_proximas)} TI")
 
         # 3. Chamar Claude
-        if sandbox or not self.api_key or not HAS_ANTHROPIC:
+        if sandbox:
             logger.info("  Modo sandbox — usando análise heurística")
             resultado = self._analise_heuristica(ctx)
         else:
@@ -652,61 +623,60 @@ class AnalysisEngine:
             artigos_legais=resultado.get("artigos_legais", []),
             encaminhar_para=resultado.get("encaminhar_para", []),
             raciocinio=resultado.get("raciocinio", ""),
-            incertezas=resultado.get("incertezas", []),
-            modelo_ia=ANTHROPIC_MODEL,
+            incertezas=resultado.get("incertezas", []) + (
+                [f"Camadas sem observações integradas: {', '.join(ctx.camadas_indisponiveis)}."]
+                if ctx.camadas_indisponiveis else []
+            ),
+            modelo_ia="heuristica-sandbox" if sandbox else ANTHROPIC_MODEL,
             contexto_hash=ctx_hash,
+            sandbox=sandbox,
+            camadas_indisponiveis=ctx.camadas_indisponiveis,
         )
 
-        # 5. Salvar no banco
-        self._salvar_report(report)
+        if not sandbox:
+            self._salvar_report(report)
 
         logger.info(f"  Relatório gerado: {report.id} | urgência: {report.nivel_urgencia}")
         return report
 
     def _chamar_claude(self, ctx_json: str) -> Dict:
         """Chama a API Claude com o contexto montado"""
-        if not HAS_ANTHROPIC:
-            return self._fallback_sem_sdk()
-
-        client = anthropic.Anthropic(api_key=self.api_key)
-
         try:
-            message = client.messages.create(
-                model=ANTHROPIC_MODEL,
-                max_tokens=4096,
-                system=SYSTEM_PROMPT,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            "Analise os dados GAIA abaixo e produza o relatório investigativo JSON.\n\n"
-                            f"CONTEXTO DOS LAYERS:\n{ctx_json}\n\n"
-                            "Responda APENAS com o JSON estruturado conforme as instruções."
-                        )
-                    }
-                ]
-            )
-
-            raw = message.content[0].text.strip()
-
-            # Limpar possível markdown
+            with anthropic.Anthropic(api_key=self.api_key, timeout=45.0, max_retries=1) as client:
+                message = client.messages.create(
+                    model=ANTHROPIC_MODEL,
+                    max_tokens=4096,
+                    system=SYSTEM_PROMPT,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": (
+                                "Analise os dados GAIA abaixo e produza o relatório investigativo JSON.\n\n"
+                                f"CONTEXTO DOS LAYERS:\n{ctx_json}\n\n"
+                                "Responda APENAS com o JSON estruturado conforme as instruções."
+                            )
+                        }
+                    ],
+                )
+            raw = "".join(bloco.text for bloco in message.content if bloco.type == "text").strip()
             if raw.startswith("```"):
-                raw = raw.split("```")[1]
-                if raw.startswith("json"):
-                    raw = raw[4:]
-            raw = raw.strip()
-
+                raw = raw.split("```", 2)[1].removeprefix("json").strip()
             resultado = json.loads(raw)
-            logger.info(f"  Claude respondeu: urgência={resultado.get('nivel_urgencia')} "
-                        f"prob={resultado.get('probabilidade_pct')}%")
-            return resultado
+        except (ValueError, anthropic.APIError) as exc:
+            logger.warning("Falha na resposta Anthropic (%s).", type(exc).__name__)
+            raise RespostaIAInvalida("Resposta do provedor de IA indisponível ou inválida.") from exc
 
-        except json.JSONDecodeError as e:
-            logger.error(f"  JSON inválido do Claude: {e}")
-            return self._fallback_sem_sdk()
-        except anthropic.APIError as e:
-            logger.error(f"  Anthropic API error: {e}")
-            return self._fallback_sem_sdk()
+        if not isinstance(resultado, dict) or not isinstance(resultado.get("hipotese"), str):
+            raise RespostaIAInvalida("O provedor de IA devolveu um relatório incompleto.")
+        probabilidade = resultado.get("probabilidade_pct")
+        if type(probabilidade) not in (int, float) or not 0 <= probabilidade <= 100:
+            raise RespostaIAInvalida("O provedor de IA devolveu uma pontuação inválida.")
+        for campo, tipo in (("conexoes", dict), ("evidencias", str), ("artigos_legais", str),
+                            ("encaminhar_para", str), ("incertezas", str)):
+            valores = resultado.get(campo, [])
+            if not isinstance(valores, list) or any(not isinstance(valor, tipo) for valor in valores):
+                raise RespostaIAInvalida("O provedor de IA devolveu campos inválidos.")
+        return resultado
 
     def _analise_heuristica(self, ctx: ContextoEvento) -> Dict:
         """
@@ -829,27 +799,15 @@ class AnalysisEngine:
             ],
         }
 
-    def _fallback_sem_sdk(self) -> Dict:
-        return {
-            "hipotese": "Análise indisponível — API Claude não acessível.",
-            "probabilidade_pct": 0,
-            "nivel_urgencia": "MONITORAR",
-            "conexoes": [], "evidencias": [], "artigos_legais": [],
-            "encaminhar_para": [],
-            "raciocinio": "SDK Anthropic não instalado ou API key não configurada.",
-            "incertezas": ["Instalar: pip install anthropic | Configurar: export ANTHROPIC_API_KEY=sk-ant-..."],
-        }
-
     def _salvar_report(self, report: InvestigativeReport):
-        try:
-            conn = sqlite3.connect(REPORT_DB_PATH)
+        with closing(sqlite3.connect(REPORT_DB_PATH)) as conn, conn:
             conn.execute("""
-                INSERT OR REPLACE INTO investigative_reports
+                INSERT INTO investigative_reports
                 (id, gerado_em, lat, lon, raio_km, hipotese, probabilidade,
                  nivel_urgencia, conexoes, evidencias, artigos_legais,
                  encaminhar_para, raciocinio, incertezas, modelo_ia,
-                 contexto_hash, hash_relatorio)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 contexto_hash, hash_relatorio, sandbox)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 report.id, report.gerado_em, report.lat, report.lon, report.raio_km,
                 report.hipotese, report.probabilidade_pct, report.nivel_urgencia,
@@ -859,13 +817,8 @@ class AnalysisEngine:
                 json.dumps(report.encaminhar_para, ensure_ascii=False),
                 report.raciocinio,
                 json.dumps(report.incertezas, ensure_ascii=False),
-                report.modelo_ia, report.contexto_hash, report.hash_relatorio,
+                report.modelo_ia, report.contexto_hash, report.hash_relatorio, report.sandbox,
             ))
-            conn.commit()
-            conn.close()
-            logger.info(f"  Relatório salvo: {report.id}")
-        except Exception as e:
-            logger.error(f"  Erro ao salvar relatório: {e}")
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -879,53 +832,52 @@ def register_endpoints(app) -> None:
 
         engine = AnalysisEngine()
 
+        def analisar(lat: float, lon: float, raio_km: float, sandbox: bool):
+            try:
+                return engine.analisar_evento(lat, lon, raio_km, sandbox=sandbox)
+            except AnaliseIndisponivel as exc:
+                raise HTTPException(503, str(exc)) from exc
+            except RespostaIAInvalida as exc:
+                raise HTTPException(502, str(exc)) from exc
+
         @app.post("/api/ai/analisar")
         def ai_analisar(
-            lat:     float = FQ(...,  description="Latitude do evento"),
-            lon:     float = FQ(...,  description="Longitude do evento"),
-            raio_km: float = FQ(50.0, description="Raio de análise em km"),
-            sandbox: bool  = FQ(True, description="True = heurística, False = Claude API"),
+            lat:     float = FQ(..., ge=-90, le=90),
+            lon:     float = FQ(..., ge=-180, le=180),
+            raio_km: float = FQ(50.0, gt=0, le=500),
+            sandbox: bool  = FQ(True, description="Usar dados de demonstração"),
         ):
             """
             Análise inter-layer com IA Claude.
             Conecta DETER + CAR + FIRMS + HIDRO + TI + Frentes e produz hipótese investigativa.
             """
-            try:
-                report = engine.analisar_evento(lat, lon, raio_km, sandbox=sandbox)
-                return report.to_dict()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            return analisar(lat, lon, raio_km, sandbox).to_dict()
 
         @app.post("/api/ai/analisar/report", response_class=PlainTextResponse)
         def ai_analisar_report(
-            lat:     float = FQ(...),
-            lon:     float = FQ(...),
-            raio_km: float = FQ(50.0),
+            lat:     float = FQ(..., ge=-90, le=90),
+            lon:     float = FQ(..., ge=-180, le=180),
+            raio_km: float = FQ(50.0, gt=0, le=500),
             sandbox: bool  = FQ(True),
         ):
-            """Relatório investigativo em texto — formato para MPF/IBAMA"""
-            try:
-                report = engine.analisar_evento(lat, lon, raio_km, sandbox=sandbox)
-                return report.to_text()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            """Relatório investigativo em texto."""
+            return analisar(lat, lon, raio_km, sandbox).to_text()
 
         @app.get("/api/ai/reports")
-        def ai_reports(limit: int = FQ(20)):
+        def ai_reports(limit: int = FQ(20, ge=1, le=500)):
             """Lista relatórios investigativos gerados"""
-            try:
-                conn = sqlite3.connect(REPORT_DB_PATH)
+            with closing(sqlite3.connect(REPORT_DB_PATH)) as conn:
                 conn.row_factory = sqlite3.Row
                 rows = conn.execute("""
                     SELECT id, gerado_em, lat, lon, hipotese,
-                           probabilidade, nivel_urgencia, hash_relatorio
+                           probabilidade, nivel_urgencia, hash_relatorio, sandbox
                     FROM investigative_reports
                     ORDER BY gerado_em DESC LIMIT ?
                 """, (limit,)).fetchall()
-                conn.close()
-                return {"reports": [dict(r) for r in rows]}
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            return {"reports": [
+                {**dict(row), "sandbox": bool(row["sandbox"]) if row["sandbox"] is not None else None}
+                for row in rows
+            ]}
 
         logger.info("AnalysisAI: endpoints em /api/ai/")
     except ImportError:

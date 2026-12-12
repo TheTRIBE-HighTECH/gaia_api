@@ -2,16 +2,12 @@
 satellite_engine.py — Detecção Própria por Satélite · GAIA
 TheTRIBE · gaiamother
 
-Gera alertas de desmatamento, estradas clandestinas e garimpo
-a partir de imagens Sentinel-2, SEM depender do DETER/INPE.
+O modo sandbox demonstra os quatro detectores com índices sintéticos. A análise
+observada indica quedas de NDVI em cenas Sentinel-2 comparáveis ao mesmo período
+do ano anterior, com máscara de nuvens e dados alinhados à mesma grade.
 
-LATÊNCIA: DETER = semanas. Este módulo = horas.
-
-FONTES DE DADOS (ambas públicas, sem autenticação):
-  · Copernicus Data Space — STAC API + download direto
-    https://catalogue.dataspace.copernicus.eu/stac
-  · AWS Sentinel-2 COGs — Cloud Optimized GeoTIFFs
-    s3://sentinel-cogs/sentinel-s2-l2a-cogs/{zone}/{lat}/{grid}/{year}/{month}/
+FONTE OBSERVADA:
+  Earth Search STAC, coleção Sentinel-2 L2A, com GeoTIFFs públicos no AWS Open Data.
 
 BANDAS UTILIZADAS (Sentinel-2 L2A):
   B04 — Red      (665nm)   — reflectância superfície
@@ -41,9 +37,8 @@ DETECÇÕES:
   3. GARIMPO: BSI alto + NDWI alto (presença de água) + sem vegetação
   4. QUEIMADA RECENTE: NBR < -0.2 (cicatriz de fogo)
 
-RODAR NO CLOUD SHELL:
-  python3 satellite_engine.py --lat -8.0 --lon -53.0 --raio 30
-  python3 satellite_engine.py --modo producao --estado PA
+DEMONSTRAÇÃO LOCAL:
+  python3 src/satellite_engine.py --modo sandbox
 """
 
 import os
@@ -52,10 +47,10 @@ import json
 import math
 import time
 import hashlib
-import sqlite3
 import urllib.request
 import urllib.parse
-from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 
@@ -78,8 +73,6 @@ except ImportError:
 
 try:
     import rasterio
-    from rasterio.transform import from_bounds
-    from rasterio.crs import CRS
     HAS_RASTERIO = True
 except ImportError:
     HAS_RASTERIO = False
@@ -93,10 +86,10 @@ except ImportError:
     HAS_SKIMAGE = False
 
 # ── Configuração ──────────────────────────────────────────────────────
-STAC_BASE    = "https://catalogue.dataspace.copernicus.eu/stac"
+STAC_BASE    = "https://stac.dataspace.copernicus.eu/v1"
 AWS_S2_BASE  = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs"
-DB_PATH      = os.getenv("SAT_DB", "/tmp/gaia_satellite.db")
-CACHE_DIR    = "/tmp/gaia_sat_cache"
+EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search"
+SENTINEL_COG_HOSTS = {"sentinel-cogs.s3.us-west-2.amazonaws.com", "sentinel-cogs.s3.amazonaws.com"}
 
 # Thresholds de detecção (calibrados para bioma amazônico)
 NDVI_FLORESTA       = 0.55   # acima = floresta saudável
@@ -108,19 +101,6 @@ NDWI_AGUA           = 0.10   # acima = presença de água (garimpo)
 MUDANCA_NDVI_MIN    = 0.25   # queda mínima para gerar alerta
 ROAD_MIN_PIXELS     = 30     # comprimento mínimo de estrada (pixels × 10m)
 GARIMPO_MIN_AREA    = 0.5    # hectares mínimos para alerta de garimpo
-
-# Tiles Sentinel-2 que cobrem o arco do desmatamento
-TILES_AMAZONIA_PRIORITARIOS = [
-    # (tile_id, lat_centro, lon_centro, regiao)
-    ("21LYH", -4.5, -53.8, "Altamira/PA"),
-    ("21LWH", -5.2, -55.0, "Itaituba/PA"),
-    ("20LPR", -8.0, -63.5, "Porto Velho/RO"),
-    ("22MCB", -3.8, -46.5, "Arariboia/MA"),
-    ("21LXE", -6.5, -52.0, "São Félix Xingu/PA"),
-    ("21LVG", -7.0, -54.5, "Novo Progresso/PA"),
-    ("20LMP", -9.5, -64.0, "BR-319/AM"),
-]
-
 
 # ══════════════════════════════════════════════════════════════════════
 # MODELOS DE DADOS
@@ -213,11 +193,12 @@ def buscar_cenas_stac(
     data_ini = (datetime.now()-timedelta(days=dias_back)).strftime("%Y-%m-%dT00:00:00Z")
     data_fim = datetime.now().strftime("%Y-%m-%dT23:59:59Z")
 
-    url = (f"{STAC_BASE}/collections/SENTINEL-2/items"
-           f"?bbox={','.join(map(str,bbox))}"
-           f"&datetime={data_ini}/{data_fim}"
-           f"&limit=10"
-           f"&filter=eo:cloud_cover<{max_nuvem}")
+    params = urllib.parse.urlencode({
+        "bbox": ",".join(map(str, bbox)),
+        "datetime": f"{data_ini}/{data_fim}",
+        "limit": 10,
+    })
+    url = f"{STAC_BASE}/collections/sentinel-2-l2a/items?{params}"
 
     logger.info(f"STAC: buscando cenas em bbox={bbox} período={data_ini[:10]}→{data_fim[:10]}")
 
@@ -416,7 +397,7 @@ def carregar_indices(cena: CenaS2, bbox: Tuple = None) -> Optional[IndicesEspect
 
 
 # ══════════════════════════════════════════════════════════════════════
-# DADOS SINTÉTICOS (fallback calibrado)
+# DADOS SINTÉTICOS DA DEMONSTRAÇÃO
 # ══════════════════════════════════════════════════════════════════════
 
 def gerar_indices_sinteticos(
@@ -912,48 +893,216 @@ def _municipio_por_coords(lat: float, lon: float) -> str:
 # ENGINE PRINCIPAL
 # ══════════════════════════════════════════════════════════════════════
 
-class SatelliteEngine:
-    """
-    Engine de detecção por satélite — 4 detectores independentes.
-    """
+class SatelliteUnavailable(RuntimeError):
+    """A análise observada não reúne os insumos necessários."""
 
-    def __init__(self):
-        self._init_db()
 
-    def _init_db(self):
-        os.makedirs(CACHE_DIR, exist_ok=True)
+@dataclass(frozen=True)
+class CenaObservada:
+    id: str
+    data: date
+    bandas: dict[str, tuple[str, float, float]]
+
+
+@dataclass
+class ObservacaoSatelite:
+    alertas: list[AlertaSatelite]
+    cena_atual: str
+    data_atual: str
+    cenas_referencia: list[dict[str, str]]
+    cobertura_comparada_pct: float
+    resolucao_m: float
+
+
+def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
+    query = {
+        "collections": ["sentinel-2-l2a"],
+        "bbox": bbox,
+        "datetime": f"{inicio.isoformat()}T00:00:00Z/{fim.isoformat()}T23:59:59Z",
+        "query": {"eo:cloud_cover": {"lte": 50}},
+        "limit": 40,
+    }
+    request = urllib.request.Request(
+        EARTH_SEARCH, data=json.dumps(query).encode(),
+        headers={"Content-Type": "application/json", "User-Agent": "GAIA-EnvMon/2.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            features = json.load(response)["features"]
+    except (OSError, TypeError, ValueError, KeyError) as exc:
+        raise SatelliteUnavailable("Catálogo Earth Search de cenas Sentinel-2 indisponível.") from exc
+    if not isinstance(features, list):
+        raise SatelliteUnavailable("O catálogo Sentinel-2 retornou um formato inesperado.")
+
+    scenes = []
+    for feature in features:
         try:
-            conn = sqlite3.connect(DB_PATH)
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS sat_alertas (
-                    id              TEXT PRIMARY KEY,
-                    tipo            TEXT,
-                    lat             REAL,
-                    lon             REAL,
-                    area_ha         REAL,
-                    confianca       REAL,
-                    nivel           TEXT,
-                    tile_id         TEXT,
-                    data_imagem     TEXT,
-                    data_deteccao   TEXT,
-                    ndvi_atual      REAL,
-                    ndvi_baseline   REAL,
-                    delta_ndvi      REAL,
-                    estado          TEXT,
-                    municipio       TEXT,
-                    overlap_ti      TEXT,
-                    artigo_legal    TEXT,
-                    hash_alerta     TEXT,
-                    fonte           TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_sat_tile ON sat_alertas(tile_id);
-                CREATE INDEX IF NOT EXISTS idx_sat_tipo ON sat_alertas(tipo);
-                CREATE INDEX IF NOT EXISTS idx_sat_ti   ON sat_alertas(overlap_ti);
-            """)
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            logger.warning(f"DB satélite: {e}")
+            captured = date.fromisoformat(feature["properties"]["datetime"][:10])
+            if not inicio <= captured <= fim:
+                continue
+            bands = {}
+            for name in ("red", "nir", "scl"):
+                asset = feature["assets"][name]
+                url = urllib.parse.urlsplit(asset["href"])
+                if url.scheme != "https" or url.hostname not in SENTINEL_COG_HOSTS:
+                    break
+                if name == "scl":
+                    bands[name] = (url.geturl(), 1.0, 0.0)
+                    continue
+                metadata = asset["raster:bands"][0]
+                scale = float(metadata["scale"])
+                offset = float(metadata.get("offset", 0))
+                if not math.isfinite(scale) or not math.isfinite(offset) or scale <= 0:
+                    break
+                bands[name] = (url.geturl(), scale, offset)
+            if len(bands) == 3:
+                scenes.append(CenaObservada(str(feature["id"]), captured, bands))
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            continue
+    return scenes
+
+
+def _ler_ndvi_observado(cena, crs, transform, shape) -> np.ndarray | None:
+    from rasterio.enums import Resampling
+    from rasterio.warp import reproject
+    from raster_access import open_raster
+
+    def read_band(item):
+        name, (url, scale, offset) = item
+        destination = np.full(shape, np.nan, dtype=np.float32)
+        with rasterio.Env(GDAL_HTTP_TIMEOUT="20", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+            with open_raster(rasterio, url) as source:
+                reproject(
+                    source=rasterio.band(source, 1), destination=destination,
+                    src_nodata=source.nodata if source.nodata is not None else 0,
+                    dst_crs=crs, dst_transform=transform, dst_nodata=np.nan,
+                    resampling=Resampling.nearest if name == "scl" else Resampling.bilinear,
+                )
+        return name, destination * scale + offset
+
+    try:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            bands = dict(executor.map(read_band, cena.bandas.items()))
+    except (ImportError, OSError, TypeError, ValueError, rasterio.errors.RasterioError) as exc:
+        logger.info("Cena Sentinel-2 %s indisponível (%s)", cena.id, type(exc).__name__)
+        return None
+
+    red, nir, scl = (bands[name] for name in ("red", "nir", "scl"))
+    valid = np.isin(scl, [4, 5, 6]) & np.isfinite(red) & np.isfinite(nir)
+    valid &= (red >= 0) & (nir >= 0) & (red + nir > 0)
+    return np.divide(nir - red, nir + red, out=np.full(shape, np.nan, dtype=np.float32), where=valid)
+
+
+def _alertas_ndvi_observado(atual, referencia, cena, estado, crs, transform, resolucao):
+    from rasterio.transform import xy
+    from rasterio.warp import transform as transform_coords
+
+    queda = referencia - atual
+    mask = (queda >= MUDANCA_NDVI_MIN) & (referencia >= NDVI_FLORESTA) & (atual <= NDVI_DEGRADADA)
+    components, count = label(mask)
+    if not count:
+        return []
+    pixels = np.arange(1, count + 1)
+    counts = np.bincount(components.ravel(), minlength=count + 1)[1:]
+    areas = counts * (resolucao ** 2 / 10_000)
+    selected = areas >= 0.5
+    if not selected.any():
+        return []
+
+    components_ids = pixels[selected]
+    rows, columns = zip(*ndimage.center_of_mass(mask, components, components_ids))
+    east, north = xy(transform, rows, columns)
+    longitudes, latitudes = transform_coords(crs, "EPSG:4326", east, north)
+    actual_values = ndimage.mean(atual, components, components_ids)
+    baseline_values = ndimage.mean(referencia, components, components_ids)
+    alertas = []
+    for index, lat, lon, area, ndvi, baseline in zip(
+        components_ids, latitudes, longitudes, areas[selected], actual_values, baseline_values
+    ):
+        delta = float(baseline - ndvi)
+        score = min(0.95, delta + 0.3 * min(area / 10, 1) + 0.2 * (1 - ndvi / 0.3))
+        alertas.append(AlertaSatelite(
+            id=f"S2-NDVI-{cena.id}-{index:04d}", tipo="QUEDA_NDVI",
+            lat=round(lat, 5), lon=round(lon, 5), area_ha=round(float(area), 2),
+            confianca=round(float(score), 3), tile_id=cena.id,
+            data_deteccao=datetime.now(timezone.utc).date().isoformat(),
+            data_imagem=cena.data.isoformat(), ndvi_atual=round(float(ndvi), 3),
+            ndvi_baseline=round(float(baseline), 3), delta_ndvi=round(delta, 3),
+            estado=estado, municipio="", overlap_ti=None, artigo_legal="",
+            fonte="Earth Search/Sentinel-2 L2A",
+        ))
+    return sorted(alertas, key=lambda alert: alert.confianca, reverse=True)
+
+
+class SatelliteEngine:
+    """Compara vegetação observada e executa os detectores sintéticos."""
+
+    def analisar_observacoes(
+        self, lat: float, lon: float, raio_km: float, estado: str, dias_back: int,
+        data_referencia: date | None = None,
+    ) -> ObservacaoSatelite:
+        if not HAS_RASTERIO:
+            raise SatelliteUnavailable("Leitura de imagens Sentinel-2 indisponível: instale rasterio.")
+        if not (-84 <= lat <= 84 and -180 <= lon <= 180 and 0.25 <= raio_km <= 50 and 1 <= dias_back <= 30):
+            raise ValueError("Parâmetros inválidos para análise Sentinel-2.")
+        from rasterio.crs import CRS
+        from rasterio.transform import from_bounds
+        from rasterio.warp import transform_bounds
+
+        radius = 1000 * raio_km
+        size = min(1024, math.ceil(2 * radius / 20))
+        resolution = 2 * radius / size
+        shape = (size, size)
+        crs = CRS.from_string(f"+proj=laea +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m")
+        transform = from_bounds(-radius, -radius, radius, radius, size, size)
+        bbox = transform_bounds(crs, "EPSG:4326", -radius, -radius, radius, radius)
+        if bbox[2] - bbox[0] > 180 or bbox[0] > bbox[2]:
+            raise SatelliteUnavailable("Use uma área Sentinel-2 que não atravesse o antimeridiano.")
+
+        today = data_referencia or datetime.now(timezone.utc).date()
+        scenes = _cenas_observadas(bbox, today - timedelta(days=dias_back), today)
+        rows, columns = np.ogrid[:size, :size]
+        circle = (rows + 0.5 - size / 2) ** 2 + (columns + 0.5 - size / 2) ** 2 <= (size / 2) ** 2
+        minimum_pixels = int(np.count_nonzero(circle) * 0.25)
+        for scene in sorted(scenes, key=lambda item: item.data, reverse=True)[:3]:
+            current = _ler_ndvi_observado(scene, crs, transform, shape)
+            if current is not None and np.count_nonzero(circle & np.isfinite(current)) >= minimum_pixels:
+                break
+        else:
+            raise SatelliteUnavailable("Nenhuma cena Sentinel-2 recente cobre a área com pouco mascaramento.")
+
+        target = scene.data - timedelta(days=365)
+        historical = _cenas_observadas(bbox, target - timedelta(days=45), target + timedelta(days=45))
+        reference = []
+        dates_seen = set()
+        ordered = sorted(historical, key=lambda item: abs(item.data - target))
+        for previous in ordered[:8]:
+            if previous.data in dates_seen:
+                continue
+            candidate = _ler_ndvi_observado(previous, crs, transform, shape)
+            if candidate is None or np.count_nonzero(circle & np.isfinite(candidate)) < minimum_pixels:
+                continue
+            reference.append((previous, candidate))
+            dates_seen.add(previous.data)
+            if len(reference) >= 4:
+                break
+        if len(reference) < 2:
+            raise SatelliteUnavailable("Histórico Sentinel-2 insuficiente para a mesma estação do ano.")
+
+        stack = np.stack([candidate for _, candidate in reference])
+        overlap = circle & np.isfinite(current) & (np.isfinite(stack).sum(axis=0) >= 2)
+        if np.count_nonzero(overlap) < minimum_pixels:
+            raise SatelliteUnavailable("As cenas Sentinel-2 não cobrem área comum suficiente para comparação.")
+        baseline = np.full(shape, np.nan, dtype=np.float32)
+        baseline[overlap] = np.nanmedian(stack[:, overlap], axis=0)
+        alertas = _alertas_ndvi_observado(current, baseline, scene, estado, crs, transform, resolution)
+        return ObservacaoSatelite(
+            alertas, scene.id, scene.data.isoformat(),
+            [{"id": previous.id, "data": previous.data.isoformat()} for previous, _ in reference],
+            round(float(np.count_nonzero(overlap) / np.count_nonzero(circle) * 100), 1),
+            round(resolution, 2),
+        )
 
     def analisar_tile(
         self,
@@ -963,100 +1112,26 @@ class SatelliteEngine:
         sandbox: bool = True,
         dias_back: int = 5,
     ) -> List[AlertaSatelite]:
-        """Análise completa de um tile Sentinel-2"""
+        if not sandbox:
+            return self.analisar_observacoes(lat, lon, raio_km, estado, dias_back).alertas
 
-        if sandbox:
-            logger.info("SatelliteEngine: modo sandbox — índices sintéticos")
-            indices  = gerar_indices_sinteticos(lat, lon, raio_km)
-            baseline = gerar_baseline_sintetico()
-            lat_min,lat_max = lat-raio_km/111, lat+raio_km/111
-            lon_min,lon_max = lon-raio_km/111, lon+raio_km/111
-        else:
-            logger.info(f"SatelliteEngine: buscando cenas reais lat={lat:.4f} lon={lon:.4f}")
-            cenas = buscar_cenas_stac(lat, lon, raio_km, dias_back)
-            if not cenas:
-                # Tentar AWS
-                tile_id = self._lat_lon_to_tile(lat, lon)
-                cenas   = buscar_cenas_aws(tile_id)
-            if not cenas:
-                logger.warning("Sem cenas disponíveis — usando sintético")
-                return self.analisar_tile(lat,lon,raio_km,estado,True)
+        logger.info("SatelliteEngine: modo sandbox — índices sintéticos")
+        indices = gerar_indices_sinteticos(lat, lon, raio_km)
+        baseline = gerar_baseline_sintetico()
+        delta = raio_km / 111
+        bounds = (lat - delta, lat + delta, lon - delta, lon + delta)
 
-            cena    = cenas[0]
-            bbox    = (lon-raio_km/111,lat-raio_km/111,lon+raio_km/111,lat+raio_km/111)
-            indices = carregar_indices(cena, bbox)
-            if indices is None:
-                logger.warning("Falha ao carregar índices — usando sintético")
-                return self.analisar_tile(lat,lon,raio_km,estado,True)
-
-            baseline  = self._calcular_baseline(cena.tile_id, lat, lon, raio_km)
-            lat_min,lat_max = cena.lat_min,cena.lat_max
-            lon_min,lon_max = cena.lon_min,cena.lon_max
-
-        # Rodar 4 detectores
-        alertas = []
-        alertas += detectar_desmatamento(indices,baseline,lat_min,lat_max,lon_min,lon_max,estado)
-        alertas += detectar_estradas(indices,lat_min,lat_max,lon_min,lon_max,estado)
-        alertas += detectar_garimpo(indices,lat_min,lat_max,lon_min,lon_max,estado)
-        alertas += detectar_queimadas_recentes(indices,lat_min,lat_max,lon_min,lon_max,estado)
-
-        self._salvar_alertas(alertas)
-        logger.info(f"SatelliteEngine: {len(alertas)} alertas totais")
-        return sorted(alertas, key=lambda a: a.confianca, reverse=True)
-
-    def _calcular_baseline(
-        self, tile_id: str, lat: float, lon: float, raio_km: float
-    ) -> np.ndarray:
-        """Baseline NDVI = mediana de 12 meses. Em prod: pré-calcular mensalmente."""
-        # Tentar cache
-        cache_path = os.path.join(CACHE_DIR, f"baseline_{tile_id}.npy")
-        if os.path.exists(cache_path):
-            try:
-                return np.load(cache_path)
-            except Exception:
-                pass
-        # Calcular (simplificado — em produção: média de 12 cenas)
-        baseline = gerar_baseline_sintetico(seed=hash(tile_id) % 10000)
-        try:
-            os.makedirs(CACHE_DIR, exist_ok=True)
-            np.save(cache_path, baseline)
-        except Exception:
-            pass
-        return baseline
-
-    def _lat_lon_to_tile(self, lat: float, lon: float) -> str:
-        """Aproximação do tile MGRS para um ponto geográfico"""
-        # Tabela simplificada para a Amazônia
-        for tile_id,tl,tlo,_ in TILES_AMAZONIA_PRIORITARIOS:
-            if abs(lat-tl) < 3 and abs(lon-tlo) < 3:
-                return tile_id
-        return "21LYH"
-
-    def _salvar_alertas(self, alertas: List[AlertaSatelite]):
-        try:
-            conn = sqlite3.connect(DB_PATH)
-            for a in alertas:
-                conn.execute("""
-                    INSERT OR IGNORE INTO sat_alertas
-                    (id,tipo,lat,lon,area_ha,confianca,nivel,tile_id,
-                     data_imagem,data_deteccao,ndvi_atual,ndvi_baseline,
-                     delta_ndvi,estado,municipio,overlap_ti,artigo_legal,
-                     hash_alerta,fonte)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """, (
-                    a.id,a.tipo,a.lat,a.lon,a.area_ha,a.confianca,a.nivel(),
-                    a.tile_id,a.data_imagem,a.data_deteccao,
-                    a.ndvi_atual,a.ndvi_baseline,a.delta_ndvi,
-                    a.estado,a.municipio,a.overlap_ti,a.artigo_legal,
-                    a.hash_alerta,a.fonte,
-                ))
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            logger.warning(f"Salvar alertas satélite: {e}")
+        alertas = detectar_desmatamento(indices, baseline, *bounds, estado)
+        alertas += detectar_estradas(indices, *bounds, estado)
+        alertas += detectar_garimpo(indices, *bounds, estado)
+        alertas += detectar_queimadas_recentes(indices, *bounds, estado)
+        for alerta in alertas:
+            alerta.fonte = "sandbox/synthetic"
+        logger.info("SatelliteEngine: %d alertas sintéticos", len(alertas))
+        return sorted(alertas, key=lambda alerta: alerta.confianca, reverse=True)
 
 
-def gerar_relatorio_sat(alertas: List[AlertaSatelite]) -> str:
+def gerar_relatorio_sat(alertas: List[AlertaSatelite], observacao: ObservacaoSatelite | None = None) -> str:
     now    = datetime.now().strftime("%Y-%m-%d %H:%M")
     tipos  = {}
     for a in alertas:
@@ -1064,9 +1139,10 @@ def gerar_relatorio_sat(alertas: List[AlertaSatelite]) -> str:
 
     linhas = [
         "╔══════════════════════════════════════════════════════════════════╗",
-        "║    GAIA · DETECÇÃO PRÓPRIA VIA SATÉLITE · Sentinel-2 L2A         ║",
+        "║    GAIA · ANÁLISE DE SATÉLITE SENTINEL-2                         ║",
         f"║    {now:<62}║",
-        "║    Independente do DETER/INPE · Latência: horas                  ║",
+        ("║    CENAS OBSERVADAS · INDÍCIOS DE QUEDA DE VEGETAÇÃO             ║" if observacao else
+         "║    MODO SANDBOX · DADOS SINTÉTICOS                              ║"),
         "╚══════════════════════════════════════════════════════════════════╝",
         "",
         f"  Total de alertas : {len(alertas)}",
@@ -1089,14 +1165,24 @@ def gerar_relatorio_sat(alertas: List[AlertaSatelite]) -> str:
             f"    Legal    : {a.artigo_legal}",
         ]
 
+    linhas += ["", "━"*66, "  METODOLOGIA", "━"*66]
+    if observacao:
+        referencias = ", ".join(f"{item['id']} ({item['data']})" for item in observacao.cenas_referencia)
+        linhas += [
+            f"  · Cena atual {observacao.cena_atual} ({observacao.data_atual})",
+            f"  · Cenas de referência {referencias}",
+            f"  · Grade de {observacao.resolucao_m} m, cobertura comparada de {observacao.cobertura_comparada_pct}%",
+            "  · Queda de NDVI estimada com mediana histórica sazonal e máscara de nuvens.",
+            "  · A confiança expressa uma pontuação heurística.",
+            "  · Os indícios apontam perda de vegetação e precisam de confirmação temática e de campo.",
+        ]
+    else:
+        linhas += [
+            "  · Índices sintéticos de NDVI, NBR, BSI, EVI e NDWI",
+            "  · Referência histórica simulada para demonstração",
+            "  · Detectores de desmatamento, estrada, garimpo e queimada",
+        ]
     linhas += [
-        "","━"*66,"  METODOLOGIA","━"*66,
-        "  · Sentinel-2 L2A (10m resolução, 5 dias revisita)",
-        "  · Índices: NDVI, NBR, BSI, EVI, NDWI",
-        "  · Baseline: mediana 12 meses do mesmo tile",
-        "  · Detectores: desmatamento, estrada, garimpo, queimada",
-        "  · Fonte: Copernicus Data Space + AWS Sentinel-2 COGs",
-        "  · Sem dependência do DETER/INPE — alertas independentes",
         "",
         "╔══════════════════════════════════════════════════════════════════╗",
         "║  GAIA · SatelliteEngine · TheTRIBE                              ║",
@@ -1114,17 +1200,27 @@ def register_endpoints(app) -> None:
 
         @app.get("/api/satellite/analisar")
         def sat_analisar(
-            lat:     float = FQ(-8.0),
-            lon:     float = FQ(-53.0),
-            raio_km: float = FQ(30.0),
+            lat:     float = FQ(-8.0, ge=-84, le=84),
+            lon:     float = FQ(-53.0, ge=-180, le=180),
+            raio_km: float = FQ(30.0, ge=0.25, le=50),
             estado:  str   = FQ("PA"),
             sandbox: bool  = FQ(True),
+            dias_back: int = FQ(15, ge=1, le=30),
+            data_referencia: date | None = None,
         ):
-            """Detecção por satélite Sentinel-2 — independente do DETER"""
+            """Compara a vegetação observada ou executa os detectores de demonstração."""
             try:
-                alertas = engine.analisar_tile(lat,lon,raio_km,estado,sandbox)
+                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
+                alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
                 return {
+                    "sandbox":       sandbox,
+                    "fonte":         "sandbox/synthetic" if sandbox else "Earth Search/Sentinel-2 L2A",
+                    "metodo":        "detectores_sinteticos" if sandbox else "comparacao_sazonal_ndvi",
+                    "observacao":    {
+                        key: value for key, value in vars(observacao).items() if key != "alertas"
+                    } if observacao else None,
                     "n_alertas":     len(alertas),
+                    "quedas_ndvi":   sum(1 for a in alertas if a.tipo=="QUEDA_NDVI"),
                     "desmatamento":  sum(1 for a in alertas if a.tipo=="DESMATAMENTO"),
                     "estradas":      sum(1 for a in alertas if a.tipo=="ESTRADA_CLANDESTINA"),
                     "garimpo":       sum(1 for a in alertas if a.tipo=="GARIMPO_ILEGAL"),
@@ -1133,16 +1229,22 @@ def register_endpoints(app) -> None:
                     "area_total_ha": round(sum(a.area_ha for a in alertas),1),
                     "alertas":       [asdict(a) for a in alertas],
                 }
-            except Exception as e:
-                raise HTTPException(500, str(e))
+            except SatelliteUnavailable as e:
+                raise HTTPException(503, str(e)) from e
 
         @app.get("/api/satellite/report", response_class=PlainTextResponse)
-        def sat_report(lat:float=FQ(-8.0),lon:float=FQ(-53.0),estado:str=FQ("PA"),sandbox:bool=FQ(True)):
+        def sat_report(
+            lat: float = FQ(-8.0, ge=-84, le=84), lon: float = FQ(-53.0, ge=-180, le=180),
+            estado: str = FQ("PA"), sandbox: bool = FQ(True), raio_km: float = FQ(30, ge=0.25, le=50),
+            dias_back: int = FQ(15, ge=1, le=30),
+            data_referencia: date | None = None,
+        ):
             try:
-                alertas = engine.analisar_tile(lat,lon,30,estado,sandbox)
-                return gerar_relatorio_sat(alertas)
-            except Exception as e:
-                raise HTTPException(500, str(e))
+                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
+                alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
+                return gerar_relatorio_sat(alertas, observacao)
+            except SatelliteUnavailable as e:
+                raise HTTPException(503, str(e)) from e
 
         logger.info("SatelliteEngine: endpoints em /api/satellite/")
     except ImportError:
@@ -1151,9 +1253,6 @@ def register_endpoints(app) -> None:
 
 if __name__ == "__main__":
     import argparse
-    os.environ.setdefault("ENV","local")
-    os.environ.setdefault("SQLITE_PATH",":memory:")
-
     parser = argparse.ArgumentParser()
     parser.add_argument("--lat",    type=float, default=-8.0)
     parser.add_argument("--lon",    type=float, default=-53.0)
@@ -1181,5 +1280,9 @@ if __name__ == "__main__":
     for lat,lon,est,desc in pontos:
         print(f"\n{'─'*60}")
         print(f"  Analisando: {desc} ({lat:.1f}°, {lon:.1f}°)")
-        alertas = engine.analisar_tile(lat,lon,args.raio,est,sandbox)
-        print(gerar_relatorio_sat(alertas))
+        try:
+            observacao = None if sandbox else engine.analisar_observacoes(lat, lon, args.raio, est, 15)
+            alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, args.raio, est)
+        except (SatelliteUnavailable, ValueError) as e:
+            parser.exit(status=1, message=f"{e}\n")
+        print(gerar_relatorio_sat(alertas, observacao))

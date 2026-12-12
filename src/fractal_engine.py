@@ -22,8 +22,6 @@ from scipy.signal import periodogram
 from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
-import warnings
-warnings.filterwarnings('ignore')
 
 # ─────────────────────────────────────────────
 # 1. GERADOR DE DADOS SINTÉTICOS REALISTAS
@@ -141,8 +139,10 @@ def hurst_dfa(series):
             poly = np.polyfit(x, segment, 1)
             trend = np.polyval(poly, x)
             f2.append(np.mean((segment - trend) ** 2))
-        fluctuations.append(np.sqrt(np.mean(f2)))
-        valid_scales.append(s)
+        fluctuation = np.sqrt(np.mean(f2))
+        if fluctuation > 0:
+            fluctuations.append(fluctuation)
+            valid_scales.append(s)
 
     if len(valid_scales) < 5:
         return 0.5
@@ -153,10 +153,14 @@ def hurst_dfa(series):
 
 def estimate_hurst(series):
     """Combina R/S e DFA — média ponderada"""
+    return _hurst_components(series)["H_mean"]
+
+
+def _hurst_components(series):
     h_rs = hurst_rs(series)
     h_dfa = hurst_dfa(series)
     # DFA tem peso maior (mais estável para n < 200)
-    return 0.35 * h_rs + 0.65 * h_dfa
+    return {"H_rs": h_rs, "H_dfa": h_dfa, "H_mean": 0.35 * h_rs + 0.65 * h_dfa}
 
 
 # ─────────────────────────────────────────────
@@ -342,7 +346,7 @@ def walk_forward_backtest(series, train_size=0.7, horizon=6):
 
     step = max(1, horizon // 2)
 
-    for start in range(initial_train, n - horizon, step):
+    for start in range(initial_train, n - horizon + 1, step):
         train = values[:start]
         test = values[start:start + horizon]
 
@@ -376,6 +380,8 @@ def walk_forward_backtest(series, train_size=0.7, horizon=6):
     all_pred_baseline = np.array(all_pred_baseline)
 
     # Métricas
+    if len(all_true) < 2:
+        raise ValueError("Série sem dados suficientes para avaliar a previsão.")
     r2_model = r2_score(all_true, all_pred_arfima)
     r2_baseline = r2_score(all_true, all_pred_baseline)
     rmse_model = np.sqrt(mean_squared_error(all_true, all_pred_arfima))
@@ -511,8 +517,13 @@ def generate_prodes_series(n=120, H_target=0.72, seed=42):
 
 def test_gaussianity(x):
     """Testa normalidade da série"""
-    from scipy import stats
-    import numpy as np
+    if len(x) < 4 or np.all(x == x[0]):
+        return {
+            "is_gaussian": False,
+            "jarque_bera_p": None,
+            "skewness": None,
+            "excess_kurtosis": None,
+        }
     _, p_jb = stats.jarque_bera(x)
     return {
         "is_gaussian":    bool(p_jb > 0.05),
@@ -523,21 +534,30 @@ def test_gaussianity(x):
 
 def run_analysis(series, name="série", persist=True):
     """Roda análise completa e persiste métricas"""
-    import numpy as np
     logger.info(f"Analisando '{name}' (n={len(series)})")
+    if len(series) < 20 or not np.isfinite(series.values).all():
+        raise ValueError("A análise requer ao menos 20 observações finitas.")
+
     gauss  = test_gaussianity(series.values)
-    h_info = estimate_hurst(series.values)
-    H      = h_info["H_mean"]
-    regime = classify_regime(H)
-    bt     = walk_forward_backtest(series, horizon=6)
-    bt["series_name"] = name
-    bt.update(h_info)
+    h_info = _hurst_components(series.values)
+    regime = classify_regime(h_info["H_mean"])
+    horizon = 6
+    bt = walk_forward_backtest(series, horizon=horizon)
     verdict = ("✅ APROVADO" if bt["skill_score"] > 0.10 else
                "🔶 MARGINAL" if bt["skill_score"] > 0   else "🔴 MONITORAR")
-    result = {"name":name,"n":len(series),"gaussianity":gauss,
-              **h_info,"regime":regime,
-              **{k:v for k,v in bt.items() if k not in ("y_true","y_pred","y_baseline")},
-              "verdict":verdict}
+    result = {
+        **{key: value for key, value in bt.items()
+           if key not in {"y_true", "y_pred", "y_baseline"}},
+        **h_info,
+        "name": name,
+        "series_name": name,
+        "n": len(series),
+        "n_samples": len(series),
+        "horizon": horizon,
+        "gaussianity": gauss,
+        "regime": regime,
+        "verdict": verdict,
+    }
     if persist:
         try:
             from database import db

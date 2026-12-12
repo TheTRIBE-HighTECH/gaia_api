@@ -1057,17 +1057,20 @@ class PoliticoEngine:
 
 def register_endpoints(app) -> None:
     try:
+        from threading import Lock
+
         from fastapi import Query as FQ, HTTPException
         from fastapi.responses import PlainTextResponse
 
-        _engine = PoliticoEngine(sandbox=True)
+        engine = PoliticoEngine(sandbox=True)
+        initialization_lock = Lock()
+        disclaimer = "DEMONSTRAÇÃO — associações e pontuações simuladas para a interface."
 
-        @app.on_event("startup")
-        async def _init_politico():
-            try:
-                _engine.inicializar()
-            except Exception as e:
-                logger.warning(f"PoliticoEngine startup: {e}")
+        def initialize_demo(sandbox: bool):
+            if not sandbox:
+                raise HTTPException(503, "A base política operacional ainda não está disponível.")
+            with initialization_lock:
+                engine.inicializar()
 
         @app.get("/api/politico/analisar")
         def politico_analisar(
@@ -1076,15 +1079,17 @@ def register_endpoints(app) -> None:
             area_ha: float = FQ(4200),
             lat:     float = FQ(-4.5),
             lon:     float = FQ(-53.8),
+            sandbox: bool = True,
         ):
+            initialize_demo(sandbox)
             try:
-                if not _engine._inicializado:
-                    _engine.inicializar()
-                score = _engine.analisar_rede(
+                score = engine.analisar_rede(
                     rede_id=rede_id, estado=estado,
                     area_ha=area_ha, lat=lat, lon=lon,
                 )
                 return {
+                    "sandbox": True,
+                    "aviso": disclaimer,
                     "rede_id":    score.rede_id,
                     "score":      score.score_total,
                     "nivel":      score.nivel,
@@ -1103,34 +1108,37 @@ def register_endpoints(app) -> None:
             rede_id: str = FQ("REDE-001"),
             estado:  str = FQ("PA"),
             area_ha: float = FQ(4200),
+            sandbox: bool = True,
         ):
+            initialize_demo(sandbox)
             try:
-                if not _engine._inicializado:
-                    _engine.inicializar()
-                score = _engine.analisar_rede(
+                score = engine.analisar_rede(
                     rede_id=rede_id, estado=estado, area_ha=area_ha,
                 )
-                return score.resumo_mpf
+                return f"{disclaimer}\n\n{score.resumo_mpf}"
             except Exception as e:
                 raise HTTPException(500, str(e))
 
         @app.get("/api/politico/bancada", response_class=PlainTextResponse)
-        def politico_bancada():
-            try:
-                if not _engine._inicializado:
-                    _engine.inicializar()
-                return _engine.relatorio_bancada()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+        def politico_bancada(sandbox: bool = True):
+            initialize_demo(sandbox)
+            return f"{disclaimer}\n\n{engine.relatorio_bancada()}"
 
         @app.get("/api/politico/grafo")
-        def politico_grafo():
-            try:
-                if not _engine._inicializado:
-                    _engine.inicializar()
-                return _engine.grafo_json()
-            except Exception as e:
-                raise HTTPException(500, str(e))
+        def politico_grafo(sandbox: bool = True):
+            initialize_demo(sandbox)
+            return {**engine.grafo_json(), "sandbox": True, "aviso": disclaimer}
+
+        @app.post("/api/politico/construir")
+        def construir_grafo(sandbox: bool = True):
+            started_at = time.monotonic()
+            initialize_demo(sandbox)
+            parliamentarians = sum(node["tipo"] == "parlamentar" for node in engine.grafo_json()["nos"])
+            return {
+                "status": "ok", "parlamentares": parliamentarians,
+                "tempo_s": round(time.monotonic() - started_at, 2),
+                "sandbox": True, "aviso": disclaimer,
+            }
 
         logger.info("PoliticoEngine: endpoints em /api/politico/")
     except ImportError:
