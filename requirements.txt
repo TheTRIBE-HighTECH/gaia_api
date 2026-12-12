@@ -1,16 +1,12 @@
+-r requirements-deter.txt
+
 fastapi>=0.111.0,<1
 pydantic>=2.7,<3
 uvicorn[standard]>=0.29.0,<1
 python-multipart>=0.0.22,<1
 
-numpy>=1.26.4,<3
 pandas>=2.2.2,<4
 scipy>=1.13.0,<2
 scikit-learn>=1.4.2,<2
-shapely>=2.0.4,<3
-pyproj>=3.6,<4
 
-sqlalchemy>=2.0.30,<3
-psycopg2-binary>=2.9.9,<3
-aiohttp>=3.9.5,<4
 requests>=2.32.4,<3

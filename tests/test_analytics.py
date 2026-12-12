@@ -179,3 +179,19 @@ def test_public_ml_catalog_uses_earth_search_band_names_and_scale(monkeypatch):
     assert scene["assets"]["B08"].endswith("/nir.tif")
     assert scene["calibration"]["B04"] == pytest.approx((1.0, -1000.0))
     assert catalog.search.call_args.kwargs["sortby"] == "-properties.datetime"
+
+
+def test_public_hidroweb_parses_consistent_daily_flows():
+    from datetime import date
+
+    xml = b"""<DataTable xmlns="http://MRCS/"><diff><data xmlns="">
+    <SerieHistorica><EstacaoCodigo>17050001</EstacaoCodigo><NivelConsistencia>2</NivelConsistencia>
+    <DataHora>2024-02-01 00:00:00</DataHora><MediaDiaria>1</MediaDiaria>
+    <Vazao27>999</Vazao27><Vazao28>32,25</Vazao28><Vazao29>0</Vazao29><Vazao30>100</Vazao30>
+    </SerieHistorica>
+    <SerieHistorica><EstacaoCodigo>17050001</EstacaoCodigo><NivelConsistencia>1</NivelConsistencia>
+    <DataHora>2024-02-01</DataHora><MediaDiaria>1</MediaDiaria><Vazao29>10</Vazao29>
+    </SerieHistorica></data></diff></DataTable>"""
+    assert hydro_engine._daily_flows(xml, "17050001", date(2024, 2, 28), date(2024, 3, 1)) == {
+        "2024-02-28": 32.25, "2024-02-29": 0,
+    }
