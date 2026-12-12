@@ -60,11 +60,13 @@ Faça backup do banco antes da primeira inicialização. A migração preserva o
 
 | Arquivo | Recursos | Configuração externa |
 | --- | --- | --- |
-| `requirements-satellite.txt` | Leitura de imagens Sentinel-2 com Rasterio, fsspec, scikit-image e STAC | Permita acesso ao catálogo Earth Search e aos arquivos COG das cenas. |
+| `requirements-satellite.txt` | Leitura de imagens Sentinel-2 com Rasterio, fsspec, scikit-image e STAC | Permita acesso ao Earth Search e aos COGs das cenas ou ao catálogo e à API pública de recortes do Planetary Computer. |
 | `requirements-ml.txt` | Dependências de satélite, PyTorch, modelos de segmentação, STAC e Hugging Face | Configure os pesos do modelo para a inferência treinada e permita acesso aos catálogos e aos arquivos das imagens. Use uma instalação PyTorch compatível com a CPU ou a GPU do ambiente. |
 | `requirements-integrations.txt` | SDKs da Anthropic, OpenTimestamps, Polygon e Earth Engine | Configure `ANTHROPIC_API_KEY` para análise assistida. A Polygon depende de `POLYGON_RPC`, `POLYGON_CONTRACT` e `POLYGON_PRIVATE_KEY`, além de acesso à rede e saldo da conta para enviar transações. A verificação de provas OpenTimestamps na GAIA requer `BITCOIN_RPC_URL` de um nó Bitcoin mainnet sincronizado. |
 
 As consultas regionais `/api/gaia` informam a disponibilidade de DETER e FIRMS separadamente. O DETER usa a área geodésica do polígono quando a fonte deixa de fornecer uma área total. O FIRMS fornece pontos de calor pela API de área com `NASA_FIRMS_KEY` ou pelos arquivos públicos VIIRS da América do Sul. A análise Sentinel-2 real compara a vegetação com cenas históricas válidas. Os quatro detectores temáticos de satélite operam no sandbox.
+
+Para consultar imagens do Microsoft Planetary Computer, use `sandbox=false&provedor=planetary_computer` em `/api/satellite/analisar`, `/api/satellite/report` ou `/api/ml/analisar`. O Earth Search é o provedor padrão.
 
 O campo `sandbox` identifica simulações. O painel `/dashboard` lista alertas DETER já persistidos, separados por período, e mostra o resultado da última atualização. O painel `/dashboard/demo` e a análise política apresentam dados de demonstração. A análise real de beneficiários depende de uma fonte verificável de vinculação entre imóveis e titulares. A análise de IA em modo real usa alertas DETER já persistidos e informa quais outras camadas estão indisponíveis. A hidrologia calcula métricas da vazão observada quando a fonte responde e sinaliza quando falta uma série de desmatamento da bacia. Classificações heurísticas e cruzamentos geográficos aproximados servem à triagem.
 

@@ -51,7 +51,7 @@ import urllib.request
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Literal, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 
 import numpy as np
@@ -90,6 +90,11 @@ STAC_BASE    = "https://stac.dataspace.copernicus.eu/v1"
 AWS_S2_BASE  = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs"
 EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search"
 SENTINEL_COG_HOSTS = {"sentinel-cogs.s3.us-west-2.amazonaws.com", "sentinel-cogs.s3.amazonaws.com"}
+SentinelProvider = Literal["earth_search", "planetary_computer"]
+SENTINEL_SOURCES = {
+    "earth_search": "Earth Search/Sentinel-2 L2A",
+    "planetary_computer": "Microsoft Planetary Computer/Sentinel-2 L2A",
+}
 
 # Thresholds de detecção (calibrados para bioma amazônico)
 NDVI_FLORESTA       = 0.55   # acima = floresta saudável
@@ -902,6 +907,7 @@ class CenaObservada:
     id: str
     data: date
     bandas: dict[str, tuple[str, float, float]]
+    provedor: SentinelProvider = "earth_search"
 
 
 @dataclass
@@ -912,9 +918,14 @@ class ObservacaoSatelite:
     cenas_referencia: list[dict[str, str]]
     cobertura_comparada_pct: float
     resolucao_m: float
+    fonte: str
 
 
-def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
+def _cenas_observadas(bbox, inicio: date, fim: date,
+                      provedor: SentinelProvider = "earth_search") -> list[CenaObservada]:
+    from raster_access import PLANETARY_STAC, earth_search_reflectance, planetary_reflectance
+
+    planetary = provedor == "planetary_computer"
     query = {
         "collections": ["sentinel-2-l2a"],
         "bbox": bbox,
@@ -923,7 +934,7 @@ def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
         "limit": 40,
     }
     request = urllib.request.Request(
-        EARTH_SEARCH, data=json.dumps(query).encode(),
+        f"{PLANETARY_STAC}/search" if planetary else EARTH_SEARCH, data=json.dumps(query).encode(),
         headers={"Content-Type": "application/json", "User-Agent": "GAIA-EnvMon/2.0"},
         method="POST",
     )
@@ -931,18 +942,26 @@ def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
         with urllib.request.urlopen(request, timeout=20) as response:
             features = json.load(response)["features"]
     except (OSError, TypeError, ValueError, KeyError) as exc:
-        raise SatelliteUnavailable("Catálogo Earth Search de cenas Sentinel-2 indisponível.") from exc
+        raise SatelliteUnavailable(f"Catálogo {SENTINEL_SOURCES[provedor]} indisponível.") from exc
     if not isinstance(features, list):
         raise SatelliteUnavailable("O catálogo Sentinel-2 retornou um formato inesperado.")
 
     scenes = []
     for feature in features:
         try:
-            captured = date.fromisoformat(feature["properties"]["datetime"][:10])
+            properties = feature["properties"]
+            captured = date.fromisoformat(properties["datetime"][:10])
             if not inicio <= captured <= fim:
                 continue
             bands = {}
             for name in ("red", "nir", "scl"):
+                if planetary:
+                    key = {"red": "B04", "nir": "B08", "scl": "SCL"}[name]
+                    if key not in feature["assets"]:
+                        break
+                    scale, offset = (1.0, 0.0) if name == "scl" else planetary_reflectance(properties)
+                    bands[name] = (key, scale, offset)
+                    continue
                 asset = feature["assets"][name]
                 url = urllib.parse.urlsplit(asset["href"])
                 if url.scheme != "https" or url.hostname not in SENTINEL_COG_HOSTS:
@@ -951,33 +970,35 @@ def _cenas_observadas(bbox, inicio: date, fim: date) -> list[CenaObservada]:
                     bands[name] = (url.geturl(), 1.0, 0.0)
                     continue
                 metadata = asset["raster:bands"][0]
-                scale = float(metadata["scale"])
-                offset = float(metadata.get("offset", 0))
-                if not math.isfinite(scale) or not math.isfinite(offset) or scale <= 0:
-                    break
+                scale, offset = earth_search_reflectance(metadata, properties)
                 bands[name] = (url.geturl(), scale, offset)
             if len(bands) == 3:
-                scenes.append(CenaObservada(str(feature["id"]), captured, bands))
+                scenes.append(CenaObservada(str(feature["id"]), captured, bands, provedor))
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             continue
     return scenes
 
 
-def _ler_ndvi_observado(cena, crs, transform, shape) -> np.ndarray | None:
+def _ler_ndvi_observado(cena, crs, transform, shape, bbox) -> np.ndarray | None:
     from rasterio.enums import Resampling
     from rasterio.warp import reproject
-    from raster_access import open_raster
+    from raster_access import open_planetary_crop, open_raster
 
     def read_band(item):
         name, (url, scale, offset) = item
         destination = np.full(shape, np.nan, dtype=np.float32)
+        categorical = name == "scl"
         with rasterio.Env(GDAL_HTTP_TIMEOUT="20", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
-            with open_raster(rasterio, url) as source:
+            if cena.provedor == "planetary_computer":
+                raster = open_planetary_crop(rasterio, cena.id, url, bbox, shape, categorical=categorical)
+            else:
+                raster = open_raster(rasterio, url)
+            with raster as source:
                 reproject(
                     source=rasterio.band(source, 1), destination=destination,
                     src_nodata=source.nodata if source.nodata is not None else 0,
                     dst_crs=crs, dst_transform=transform, dst_nodata=np.nan,
-                    resampling=Resampling.nearest if name == "scl" else Resampling.bilinear,
+                    resampling=Resampling.nearest if categorical else Resampling.bilinear,
                 )
         return name, destination * scale + offset
 
@@ -1030,7 +1051,7 @@ def _alertas_ndvi_observado(atual, referencia, cena, estado, crs, transform, res
             data_imagem=cena.data.isoformat(), ndvi_atual=round(float(ndvi), 3),
             ndvi_baseline=round(float(baseline), 3), delta_ndvi=round(delta, 3),
             estado=estado, municipio="", overlap_ti=None, artigo_legal="",
-            fonte="Earth Search/Sentinel-2 L2A",
+            fonte=SENTINEL_SOURCES[cena.provedor],
         ))
     return sorted(alertas, key=lambda alert: alert.confianca, reverse=True)
 
@@ -1041,6 +1062,7 @@ class SatelliteEngine:
     def analisar_observacoes(
         self, lat: float, lon: float, raio_km: float, estado: str, dias_back: int,
         data_referencia: date | None = None,
+        *, provedor: SentinelProvider = "earth_search",
     ) -> ObservacaoSatelite:
         if not HAS_RASTERIO:
             raise SatelliteUnavailable("Leitura de imagens Sentinel-2 indisponível: instale rasterio.")
@@ -1061,26 +1083,26 @@ class SatelliteEngine:
             raise SatelliteUnavailable("Use uma área Sentinel-2 que não atravesse o antimeridiano.")
 
         today = data_referencia or datetime.now(timezone.utc).date()
-        scenes = _cenas_observadas(bbox, today - timedelta(days=dias_back), today)
+        scenes = _cenas_observadas(bbox, today - timedelta(days=dias_back), today, provedor)
         rows, columns = np.ogrid[:size, :size]
         circle = (rows + 0.5 - size / 2) ** 2 + (columns + 0.5 - size / 2) ** 2 <= (size / 2) ** 2
         minimum_pixels = int(np.count_nonzero(circle) * 0.25)
         for scene in sorted(scenes, key=lambda item: item.data, reverse=True)[:3]:
-            current = _ler_ndvi_observado(scene, crs, transform, shape)
+            current = _ler_ndvi_observado(scene, crs, transform, shape, bbox)
             if current is not None and np.count_nonzero(circle & np.isfinite(current)) >= minimum_pixels:
                 break
         else:
             raise SatelliteUnavailable("Nenhuma cena Sentinel-2 recente cobre a área com pouco mascaramento.")
 
         target = scene.data - timedelta(days=365)
-        historical = _cenas_observadas(bbox, target - timedelta(days=45), target + timedelta(days=45))
+        historical = _cenas_observadas(bbox, target - timedelta(days=45), target + timedelta(days=45), provedor)
         reference = []
         dates_seen = set()
         ordered = sorted(historical, key=lambda item: abs(item.data - target))
         for previous in ordered[:8]:
             if previous.data in dates_seen:
                 continue
-            candidate = _ler_ndvi_observado(previous, crs, transform, shape)
+            candidate = _ler_ndvi_observado(previous, crs, transform, shape, bbox)
             if candidate is None or np.count_nonzero(circle & np.isfinite(candidate)) < minimum_pixels:
                 continue
             reference.append((previous, candidate))
@@ -1101,7 +1123,7 @@ class SatelliteEngine:
             alertas, scene.id, scene.data.isoformat(),
             [{"id": previous.id, "data": previous.data.isoformat()} for previous, _ in reference],
             round(float(np.count_nonzero(overlap) / np.count_nonzero(circle) * 100), 1),
-            round(resolution, 2),
+            round(resolution, 2), SENTINEL_SOURCES[provedor],
         )
 
     def analisar_tile(
@@ -1169,6 +1191,7 @@ def gerar_relatorio_sat(alertas: List[AlertaSatelite], observacao: ObservacaoSat
     if observacao:
         referencias = ", ".join(f"{item['id']} ({item['data']})" for item in observacao.cenas_referencia)
         linhas += [
+            f"  · Fonte {observacao.fonte}",
             f"  · Cena atual {observacao.cena_atual} ({observacao.data_atual})",
             f"  · Cenas de referência {referencias}",
             f"  · Grade de {observacao.resolucao_m} m, cobertura comparada de {observacao.cobertura_comparada_pct}%",
@@ -1207,14 +1230,17 @@ def register_endpoints(app) -> None:
             sandbox: bool  = FQ(True),
             dias_back: int = FQ(15, ge=1, le=30),
             data_referencia: date | None = None,
+            provedor: SentinelProvider = "earth_search",
         ):
             """Compara a vegetação observada ou executa os detectores de demonstração."""
             try:
-                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
+                observacao = None if sandbox else engine.analisar_observacoes(
+                    lat, lon, raio_km, estado, dias_back, data_referencia, provedor=provedor,
+                )
                 alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
                 return {
                     "sandbox":       sandbox,
-                    "fonte":         "sandbox/synthetic" if sandbox else "Earth Search/Sentinel-2 L2A",
+                    "fonte":         observacao.fonte if observacao else "sandbox/synthetic",
                     "metodo":        "detectores_sinteticos" if sandbox else "comparacao_sazonal_ndvi",
                     "observacao":    {
                         key: value for key, value in vars(observacao).items() if key != "alertas"
@@ -1238,9 +1264,12 @@ def register_endpoints(app) -> None:
             estado: str = FQ("PA"), sandbox: bool = FQ(True), raio_km: float = FQ(30, ge=0.25, le=50),
             dias_back: int = FQ(15, ge=1, le=30),
             data_referencia: date | None = None,
+            provedor: SentinelProvider = "earth_search",
         ):
             try:
-                observacao = None if sandbox else engine.analisar_observacoes(lat, lon, raio_km, estado, dias_back, data_referencia)
+                observacao = None if sandbox else engine.analisar_observacoes(
+                    lat, lon, raio_km, estado, dias_back, data_referencia, provedor=provedor,
+                )
                 alertas = observacao.alertas if observacao else engine.analisar_tile(lat, lon, raio_km, estado)
                 return gerar_relatorio_sat(alertas, observacao)
             except SatelliteUnavailable as e:

@@ -57,9 +57,7 @@ DADOS DE TREINO (como popular)
     Usar como ground truth para classe 2 (desmatamento confirmado)
 
   Sentinel-2 via Microsoft Planetary Computer (sem auth):
-    from planetary_computer import sign_inplace
-    catalog = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1")
-    items = catalog.search(collections=["sentinel-2-l2a"], bbox=bbox, datetime=period)
+    buscar_cenas_sentinel2(lat, lon, endpoint="planetary_computer")
 
   Script de download: python3 ml_engine.py --preparar-dados --estado PA --anos 2020-2024
   Espaço necessário: ~120 GB por estado × 4 anos de dados
@@ -99,7 +97,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple, Union
+from typing import List, Dict, Literal, Optional, Tuple, Union
 from dataclasses import dataclass, field, asdict
 
 import numpy as np
@@ -961,7 +959,7 @@ def buscar_cenas_sentinel2(
     Busca cenas Sentinel-2 via STAC.
 
     Usa COGs públicos do Earth Search por padrão. A opção Microsoft
-    Planetary Computer assina os ativos antes de ler.
+    Planetary Computer lê as bandas com a API pública de recortes.
 
     Exemplo:
       cenas = buscar_cenas_sentinel2(-6.0, -53.0, raio_km=50,
@@ -969,6 +967,8 @@ def buscar_cenas_sentinel2(
     """
     if not HAS_PYSTAC:
         raise ImagensSateliteIndisponiveis("Catálogo STAC indisponível nesta instalação.")
+
+    from raster_access import earth_search_reflectance, planetary_reflectance
 
     if data_fim  is None: data_fim  = datetime.now().strftime("%Y-%m-%d")
     if data_ini  is None: data_ini  = (datetime.now()-timedelta(days=30)).strftime("%Y-%m-%d")
@@ -1004,13 +1004,16 @@ def buscar_cenas_sentinel2(
                 try:
                     for band in BAND_NAMES:
                         metadata = assets[band].extra_fields["raster:bands"][0]
-                        scale = float(metadata["scale"])
-                        offset = float(metadata.get("offset", 0))
-                        if not math.isfinite(scale) or scale <= 0 or not math.isfinite(offset):
-                            raise ValueError("Calibração inválida")
+                        scale, offset = earth_search_reflectance(metadata, item.properties)
                         calibration[band] = (scale * 10000, offset * 10000)
                 except (ValueError, TypeError, KeyError, IndexError):
                     continue
+            elif endpoint == "planetary_computer":
+                try:
+                    scale, offset = planetary_reflectance(item.properties)
+                except (ValueError, TypeError, KeyError):
+                    continue
+                calibration = {band: (scale * 10000, offset * 10000) for band in BAND_NAMES}
             cenas.append({
                 "id": item.id,
                 "data": item.datetime.strftime("%Y-%m-%d"),
@@ -1034,34 +1037,18 @@ def carregar_patch_real(
     lat: float, lon: float,
     raio_km: float = 10,
 ) -> Optional[Patch]:
-    """
-    Carrega patch real do Sentinel-2 via COG (Cloud Optimized GeoTIFF).
-
-    Para Microsoft Planetary Computer, assinar URLs:
-      import planetary_computer
-      cena = planetary_computer.sign(cena)
-
-    Funciona no Cloud Shell. Sandbox bloqueia *.blob.core.windows.net.
-    """
+    """Carrega um patch real do Sentinel-2 na grade de análise."""
     if not HAS_RASTERIO:
         raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
 
     from rasterio.warp import Resampling, reproject
-    from raster_access import open_raster
+    from raster_access import open_planetary_crop, open_raster
 
     if not -85 <= lat <= 85 or not -180 <= lon <= 180 or raio_km <= 0:
         raise ValueError("Área de análise Sentinel-2 inválida.")
 
     assets = cena["assets"]
-    if cena.get("endpoint") == "planetary_computer":
-        try:
-            import planetary_computer as pc
-        except ImportError as exc:
-            raise ImagensSateliteIndisponiveis("Assinatura de imagens Sentinel-2 indisponível.") from exc
-        try:
-            assets = {banda: pc.sign(url) for banda, url in assets.items()}
-        except Exception as exc:
-            raise ImagensSateliteIndisponiveis("Falha ao obter acesso às imagens Sentinel-2.") from exc
+    planetary = cena.get("endpoint") == "planetary_computer"
 
     delta_lat = raio_km / 111.0
     delta_lon = delta_lat / math.cos(math.radians(lat))
@@ -1069,14 +1056,22 @@ def carregar_patch_real(
     lon_min, lon_max = max(-180.0, lon - delta_lon), min(180.0, lon + delta_lon)
     transform = from_bounds(lon_min, lat_min, lon_max, lat_max, PATCH_SIZE, PATCH_SIZE)
 
-    def ler_banda(url, resampling):
+    def ler_banda(band, resampling):
         destino = np.full((PATCH_SIZE, PATCH_SIZE), np.nan, dtype=np.float32)
-        with open_raster(rasterio, url) as src:
+        if planetary:
+            raster = open_planetary_crop(
+                rasterio, cena["id"], band, (lon_min, lat_min, lon_max, lat_max),
+                (PATCH_SIZE, PATCH_SIZE), categorical=band == "SCL",
+            )
+        else:
+            raster = open_raster(rasterio, assets[band])
+        with raster as src:
             reproject(
                 source=rasterio.band(src, 1),
                 destination=destino,
                 dst_transform=transform,
                 dst_crs="EPSG:4326",
+                src_nodata=0 if planetary else src.nodata,
                 dst_nodata=np.nan,
                 resampling=resampling,
             )
@@ -1084,7 +1079,7 @@ def carregar_patch_real(
 
     try:
         def calibrate(band):
-            array = ler_banda(assets[band], Resampling.bilinear)
+            array = ler_banda(band, Resampling.bilinear)
             scale, offset = cena.get("calibration", {}).get(band, (1, 0))
             return np.maximum(array * scale + offset, 0)
 
@@ -1092,7 +1087,7 @@ def carregar_patch_real(
             bandas = np.stack(list(executor.map(calibrate, BAND_NAMES)))
         mascara = ~np.isfinite(bandas).all(axis=0)
         if "SCL" in assets:
-            scl = ler_banda(assets["SCL"], Resampling.nearest)
+            scl = ler_banda("SCL", Resampling.nearest)
             mascara |= ~np.isfinite(scl) | np.isin(scl, [0, 1, 3, 7, 8, 9, 10, 11])
     except (ImportError, OSError, ValueError, KeyError, rasterio.errors.RasterioError) as exc:
         logger.warning("Cena Sentinel-2 %s não pôde ser lida (%s).", cena["id"], type(exc).__name__)
@@ -1108,7 +1103,7 @@ def carregar_patch_real(
         lon_min=lon_min, lon_max=lon_max,
         bandas=np.nan_to_num(bandas, nan=0.0),
         mascara_nuvem=mascara,
-        fonte=f"sentinel2-real/{cena['id']}",
+        fonte=f"sentinel2-real/{cena['endpoint']}/{cena['id']}" if planetary else f"sentinel2-real/{cena['id']}",
     )
 
 
@@ -1372,8 +1367,7 @@ def preparar_dados_mapbiomas(
     logger.info("")
     logger.info("Sentinel-2 via Planetary Computer:")
     logger.info("  https://planetarycomputer.microsoft.com/api/stac/v1")
-    logger.info("  pip install planetary-computer")
-    logger.info("  Executar no Cloud Shell para IP autorizado")
+    logger.info("  Leitura de bandas pela API pública de recortes GeoTIFF")
     logger.info("")
     logger.info("PRODES (polígonos confirmados):")
     logger.info("  http://terrabrasilis.dpi.inpe.br/downloads/")
@@ -1458,6 +1452,7 @@ class MLEngine:
         checkpoint: Optional[str] = None,
         *,
         persistir: bool = True,
+        provedor: Literal["aws_element84", "planetary_computer"] = "aws_element84",
     ) -> List[AlertaML]:
         """
         Analisa uma área via ML. Ponto de entrada principal.
@@ -1474,7 +1469,7 @@ class MLEngine:
             if not HAS_RASTERIO:
                 raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
             patch = None
-            for cena in buscar_cenas_sentinel2(lat, lon)[:3]:
+            for cena in buscar_cenas_sentinel2(lat, lon, endpoint=provedor)[:3]:
                 patch = carregar_patch_real(cena, lat, lon, raio_km=PATCH_SIZE * 10 / 2000)
                 if patch is not None:
                     break
@@ -1541,10 +1536,11 @@ def register_endpoints(app) -> None:
             lon:     float = FQ(-53.0, ge=-180, le=180),
             estado:  str   = FQ("PA", pattern=r"^[A-Za-z]{2}$"),
             sandbox: bool  = FQ(True),
+            provedor: Literal["aws_element84", "planetary_computer"] = "aws_element84",
         ):
             """Análise espectral ou por modelo treinado, conforme a configuração."""
             try:
-                alertas = engine.analisar_patch(lat, lon, estado.upper(), sandbox, persistir=False)
+                alertas = engine.analisar_patch(lat, lon, estado.upper(), sandbox, persistir=False, provedor=provedor)
                 return {
                     "sandbox": sandbox,
                     "fontes": sorted({a.fonte for a in alertas}),
@@ -1613,7 +1609,7 @@ if __name__ == "__main__":
     print(f"  torch    : {'OK ' + torch.__version__ if HAS_TORCH else 'não instalado — pip install torch'}")
     print(f"  SMP      : {'OK ' + smp.__version__ if HAS_SMP else 'não instalado — pip install segmentation-models-pytorch'}")
     print(f"  rasterio : {'OK' if HAS_RASTERIO else 'não instalado — pip install rasterio'}")
-    print(f"  pystac   : {'OK' if HAS_PYSTAC else 'não instalado — pip install pystac-client planetary-computer'}")
+    print(f"  pystac   : {'OK' if HAS_PYSTAC else 'não instalado — pip install pystac-client'}")
     print(f"  device   : {DEVICE or 'cpu (torch não instalado)'}")
     print()
 
