@@ -67,10 +67,16 @@ import sqlite3
 import logging
 import urllib.request
 import urllib.parse
+import unicodedata
 from datetime    import datetime, timedelta
 from pathlib     import Path
 from typing      import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
+
+if __package__:
+    from .vinculos_documentais import AcervoIndisponivel, consultar_rede, evidencias_politicas
+else:
+    from vinculos_documentais import AcervoIndisponivel, consultar_rede, evidencias_politicas
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
@@ -445,7 +451,7 @@ class GrafoPolitico:
     def popular_parlamentares(self, sandbox: bool = True) -> int:
         """
         Carrega deputados e senadores.
-        sandbox=True usa dados curados offline (Cloud Shell bloqueado).
+        sandbox=True carrega personagens fictícios.
         sandbox=False faz chamadas reais às APIs.
         """
         if sandbox:
@@ -496,32 +502,28 @@ class GrafoPolitico:
 
     def _popular_parlamentares_sandbox(self) -> int:
         """
-        Dataset curado de parlamentares da Bancada Ruralista com imóveis
-        declarados na Amazônia Legal. Fonte: TSE 2022 + Câmara API.
-        Usado quando as APIs externas estão bloqueadas (sandbox/CI).
+        Personagens, imóveis e comissões fictícios para demonstração.
         """
-        PARLAMENTARES_CURADOS = [
-            # Bancada Ruralista — membros identificados com imóveis na Amazônia
-            # Dados públicos: TSE declaração de bens 2022
-            {"id":"DEP-204554","nome":"João Maia",        "partido":"PL",   "estado":"RN","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
-            {"id":"DEP-178957","nome":"Alceu Moreira",    "partido":"MDB",  "estado":"RS","casa":"camara","comissoes":["CAPADR","CMADS"],"ha_amazonia":2400},
-            {"id":"DEP-160508","nome":"Sérgio Souza",     "partido":"MDB",  "estado":"PR","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
+        PARLAMENTARES_DEMO = [
+            {"id":"DEMO-001","nome":"Parlamentar fictício 01",        "partido":"PL",   "estado":"RN","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
+            {"id":"DEMO-002","nome":"Parlamentar fictício 02",    "partido":"MDB",  "estado":"RS","casa":"camara","comissoes":["CAPADR","CMADS"],"ha_amazonia":2400},
+            {"id":"DEMO-003","nome":"Parlamentar fictício 03",     "partido":"MDB",  "estado":"PR","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
             {"id":"DEP-73450", "nome":"Nelson Padovani",  "partido":"PL",   "estado":"PR","casa":"camara","comissoes":["CMADS"],"ha_amazonia":1200},
-            {"id":"DEP-220659","nome":"Coronel Meira",    "partido":"PL",   "estado":"PE","casa":"camara","comissoes":["CINDRA"],"ha_amazonia":3800},
-            {"id":"DEP-204560","nome":"Ezequiel Neiva",   "partido":"UNIÃO","estado":"RO","casa":"camara","comissoes":["CAPADR","CINDRA"],"ha_amazonia":5600},
-            {"id":"DEP-178831","nome":"Homero Pereira",   "partido":"PL",   "estado":"MT","casa":"camara","comissoes":["CAPADR","CMADS"],"ha_amazonia":8200},
-            {"id":"DEP-220717","nome":"Zé Vitor",         "partido":"PL",   "estado":"MG","casa":"camara","comissoes":["CMADS"],"ha_amazonia":0},
+            {"id":"DEMO-004","nome":"Parlamentar fictício 04",    "partido":"PL",   "estado":"PE","casa":"camara","comissoes":["CINDRA"],"ha_amazonia":3800},
+            {"id":"DEMO-005","nome":"Parlamentar fictício 05",   "partido":"UNIÃO","estado":"RO","casa":"camara","comissoes":["CAPADR","CINDRA"],"ha_amazonia":5600},
+            {"id":"DEMO-006","nome":"Parlamentar fictício 06",   "partido":"PL",   "estado":"MT","casa":"camara","comissoes":["CAPADR","CMADS"],"ha_amazonia":8200},
+            {"id":"DEMO-007","nome":"Parlamentar fictício 07",         "partido":"PL",   "estado":"MG","casa":"camara","comissoes":["CMADS"],"ha_amazonia":0},
             {"id":"SEN-5529",  "nome":"Acir Gurgacz",     "partido":"PDT",  "estado":"RO","casa":"senado","comissoes":["CMADS"],"ha_amazonia":12000},
             {"id":"SEN-5942",  "nome":"Soraya Thronicke", "partido":"UNIÃO","estado":"MS","casa":"senado","comissoes":["CAPADR"],"ha_amazonia":0},
             {"id":"SEN-945",   "nome":"Plínio Valério",   "partido":"PSDB", "estado":"AM","casa":"senado","comissoes":["CMADS","CINDRA"],"ha_amazonia":4500},
-            {"id":"DEP-204521","nome":"Jerônimo Goergen", "partido":"PP",   "estado":"RS","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
+            {"id":"DEMO-008","nome":"Parlamentar fictício 08", "partido":"PP",   "estado":"RS","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
             {"id":"DEP-74120", "nome":"Marcos Montes",    "partido":"PSD",  "estado":"MG","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
-            {"id":"DEP-220867","nome":"Carlos Gomes",     "partido":"REPUB","estado":"RS","casa":"camara","comissoes":["CMADS"],"ha_amazonia":0},
+            {"id":"DEMO-009","nome":"Parlamentar fictício 09",     "partido":"REPUB","estado":"RS","casa":"camara","comissoes":["CMADS"],"ha_amazonia":0},
             {"id":"DEP-73490", "nome":"Reinhold Stephanes","partido":"PSD", "estado":"PR","casa":"camara","comissoes":["CAPADR"],"ha_amazonia":0},
         ]
 
         count = 0
-        for p in PARLAMENTARES_CURADOS:
+        for p in PARLAMENTARES_DEMO:
             parl = Parlamentar(
                 id=p["id"], nome=p["nome"], partido=p["partido"],
                 estado=p["estado"], casa=p["casa"],
@@ -591,35 +593,32 @@ class GrafoPolitico:
 
     def _popular_votacoes_sandbox(self) -> int:
         """
-        Posições documentadas em votações ambientais chave.
-        Fonte: registros históricos da Câmara (públicos).
+        Votações fictícias para exercitar o grafo de demonstração.
         """
-        # Marco Temporal TI — votação 879 (agosto 2023)
-        # Pacote do Veneno — votação 820 (fevereiro 2022)
         VOTOS_CURADOS = [
             # (dep_id, projeto, posicao)  — SIM = favorável ao ruralismo = contra floresta
-            ("DEP-178957", "PL 2630/2020", "SIM"),
-            ("DEP-160508", "PL 2630/2020", "SIM"),
-            ("DEP-73450",  "PL 2630/2020", "SIM"),
-            ("DEP-220659", "PL 2630/2020", "SIM"),
-            ("DEP-204560", "PL 2630/2020", "SIM"),
-            ("DEP-178831", "PL 2630/2020", "SIM"),
-            ("DEP-204554", "PL 2630/2020", "SIM"),
-            ("DEP-204521", "PL 2630/2020", "SIM"),
-            ("DEP-74120",  "PL 2630/2020", "SIM"),
-            ("DEP-73490",  "PL 2630/2020", "SIM"),
-            ("DEP-178957", "PL 6299/2002", "SIM"),
-            ("DEP-160508", "PL 6299/2002", "SIM"),
-            ("DEP-204560", "PL 6299/2002", "SIM"),
-            ("DEP-178831", "PL 6299/2002", "SIM"),
-            ("DEP-220659", "PL 6299/2002", "SIM"),
-            ("DEP-204554", "PL 6299/2002", "NAO"),
-            ("DEP-220717", "PL 6299/2002", "SIM"),
-            ("DEP-178957", "PL 2159/2021", "SIM"),
-            ("DEP-204560", "PL 2159/2021", "SIM"),
-            ("DEP-178831", "PL 2159/2021", "SIM"),
-            ("DEP-220659", "PL 2159/2021", "SIM"),
-            ("DEP-73450",  "PL 2159/2021", "SIM"),
+            ("DEMO-002", "PL 2630/2020", "SIM"),
+            ("DEMO-003", "PL 2630/2020", "SIM"),
+            ("DEMO-004",  "PL 2630/2020", "SIM"),
+            ("DEMO-005", "PL 2630/2020", "SIM"),
+            ("DEMO-006", "PL 2630/2020", "SIM"),
+            ("DEMO-007", "PL 2630/2020", "SIM"),
+            ("DEMO-001", "PL 2630/2020", "SIM"),
+            ("DEMO-012", "PL 2630/2020", "SIM"),
+            ("DEMO-013",  "PL 2630/2020", "SIM"),
+            ("DEMO-015",  "PL 2630/2020", "SIM"),
+            ("DEMO-002", "PL 6299/2002", "SIM"),
+            ("DEMO-003", "PL 6299/2002", "SIM"),
+            ("DEMO-006", "PL 6299/2002", "SIM"),
+            ("DEMO-007", "PL 6299/2002", "SIM"),
+            ("DEMO-005", "PL 6299/2002", "SIM"),
+            ("DEMO-001", "PL 6299/2002", "NAO"),
+            ("DEMO-008", "PL 6299/2002", "SIM"),
+            ("DEMO-002", "PL 2159/2021", "SIM"),
+            ("DEMO-006", "PL 2159/2021", "SIM"),
+            ("DEMO-007", "PL 2159/2021", "SIM"),
+            ("DEMO-005", "PL 2159/2021", "SIM"),
+            ("DEMO-004",  "PL 2159/2021", "SIM"),
         ]
         conn = init_db(self.db_path)
         count = 0
@@ -1045,7 +1044,7 @@ class PoliticoEngine:
         linhas += [
             "",
             f"  Total: {len(parlamentares)} parlamentares monitorados",
-            f"  Fonte: Câmara API v2 · Senado API · TSE Bens 2022",
+            "  Fonte: registros de demonstração.",
             "╚══════════════════════════════════════════════════════════════╝",
         ]
         return "\n".join(linhas)
@@ -1062,9 +1061,99 @@ def register_endpoints(app) -> None:
         from fastapi import Query as FQ, HTTPException
         from fastapi.responses import PlainTextResponse
 
-        engine = PoliticoEngine(sandbox=True)
+        engine = PoliticoEngine(db_path=os.getenv("GAIA_POLITICO_DEMO_DB", "/tmp/gaia_politico_demo_v2.db"), sandbox=True)
         initialization_lock = Lock()
         disclaimer = "DEMONSTRAÇÃO — associações e pontuações simuladas para a interface."
+        camara = CamaraAPIConnector()
+        senado = SenadoAPIConnector()
+
+        def resolver_identidade(identificador: str):
+            prefixo, codigo = identificador.split("-", 1)
+            if prefixo == "DEP":
+                pessoa = camara.detalhe_deputado(codigo) or {}
+                if str(pessoa.get("id")) == codigo:
+                    nome = (pessoa.get("ultimoStatus") or {}).get("nome") or pessoa.get("nomeCivil")
+                    return {"nome": nome, "referencia": f"{camara.BASE}/deputados/{codigo}"} if nome else None
+            else:
+                dados = senado._get(f"/senador/{codigo}") or {}
+                pessoa = dados.get("DetalheParlamentar", {}).get("Parlamentar", {}).get("IdentificacaoParlamentar", {})
+                nome = pessoa.get("NomeParlamentar")
+                if str(pessoa.get("CodigoParlamentar")) == codigo and nome:
+                    return {"nome": nome, "referencia": f"{senado.BASE}/senador/{codigo}"}
+            return None
+
+        def rede_observada(rede_id: str):
+            try:
+                registros = consultar_rede(rede_id)
+            except AcervoIndisponivel as exc:
+                raise HTTPException(503, str(exc)) from exc
+            evidencias = evidencias_politicas(registros)
+            pesos = {"doacao": 40, "imovel": 30, "voto": 20, "comissao": 10}
+            identidades = dict.fromkeys(row.parlamentar_id for row in evidencias)
+            for identificador in identidades:
+                identidades[identificador] = resolver_identidade(identificador)
+            return {
+                "sandbox": False, "rede_id": rede_id, "score": None,
+                "parlamentares": identidades,
+                "aviso": "Triagem documental. A pontuação requer cobertura e calibração dos quatro componentes.",
+                "componentes": {
+                    tipo: {
+                        "peso_pct": peso,
+                        "evidencias": [row.model_dump(mode="json", exclude_none=True, exclude={"titular_ref"})
+                                       for row in evidencias if row.tipo == tipo],
+                    }
+                    for tipo, peso in pesos.items()
+                },
+            }
+
+        @app.get("/api/politico/parlamentares")
+        def buscar_parlamentares(
+            nome: str = FQ(..., min_length=2, max_length=100),
+            casa: str = FQ("camara", pattern="^(camara|senado)$"),
+            legislatura: int = FQ(LEGISLATURA_ATUAL, ge=1),
+        ):
+            if casa == "camara":
+                base = f"{camara.BASE}/deputados"
+                data = camara._get("/deputados", {"nome": nome, "idLegislatura": legislatura, "itens": 100})
+                rows = data.get("dados") if isinstance(data, dict) else None
+                if not isinstance(rows, list):
+                    raise HTTPException(503, "Dados Abertos da Câmara indisponíveis.")
+                pessoas = [
+                    {"id": f"DEP-{row['id']}", "nome": row["nome"], "uf": row["siglaUf"],
+                     "partido": row["siglaPartido"], "referencia": f"{base}/{row['id']}"}
+                    for row in rows
+                ]
+                fonte = "Câmara dos Deputados · Dados Abertos"
+            else:
+                base = f"{senado.BASE}/senador"
+                if legislatura == LEGISLATURA_ATUAL:
+                    endpoint = "/senador/lista/atual"
+                    raiz = "ListaParlamentarEmExercicio"
+                else:
+                    endpoint = f"/senador/lista/legislatura/{legislatura}"
+                    raiz = "ListaParlamentarLegislatura"
+                data = senado._get(endpoint)
+                try:
+                    rows = data[raiz]["Parlamentares"]["Parlamentar"]
+                    if not isinstance(rows, list):
+                        raise TypeError
+                except (KeyError, TypeError) as exc:
+                    raise HTTPException(503, "Dados Abertos do Senado indisponíveis.") from exc
+
+                def normalizar(texto):
+                    return "".join(c for c in unicodedata.normalize("NFKD", texto).casefold()
+                                   if not unicodedata.combining(c))
+
+                termo = normalizar(nome.strip())
+                pessoas = [
+                    {"id": f"SEN-{row['CodigoParlamentar']}", "nome": row["NomeParlamentar"],
+                     "uf": row["UfParlamentar"], "partido": row.get("SiglaPartidoParlamentar"),
+                     "referencia": f"{base}/{row['CodigoParlamentar']}"}
+                    for row in (item["IdentificacaoParlamentar"] for item in rows)
+                    if termo in normalizar(row["NomeParlamentar"])
+                ]
+                fonte = "Senado Federal · Dados Abertos"
+            return {"sandbox": False, "fonte": fonte, "parlamentares": pessoas}
 
         def initialize_demo(sandbox: bool):
             if not sandbox:
@@ -1081,6 +1170,8 @@ def register_endpoints(app) -> None:
             lon:     float = FQ(-53.8),
             sandbox: bool = True,
         ):
+            if not sandbox:
+                return rede_observada(rede_id)
             initialize_demo(sandbox)
             try:
                 score = engine.analisar_rede(
@@ -1110,6 +1201,16 @@ def register_endpoints(app) -> None:
             area_ha: float = FQ(4200),
             sandbox: bool = True,
         ):
+            if not sandbox:
+                observado = rede_observada(rede_id)
+                return "\n".join([
+                    f"Evidências políticas da rede {rede_id}", observado["aviso"],
+                    *(f"{tipo} · "
+                      f"{(observado['parlamentares'][row['parlamentar_id']] or {}).get('nome', row['parlamentar_id'])}"
+                      f" · {row['fonte']} · {row['referencia']}"
+                      for tipo, componente in observado["componentes"].items()
+                      for row in componente["evidencias"]),
+                ])
             initialize_demo(sandbox)
             try:
                 score = engine.analisar_rede(

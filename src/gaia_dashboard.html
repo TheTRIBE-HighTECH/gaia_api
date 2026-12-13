@@ -3,11 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <title>GAIA · Environmental Intelligence</title>
-<style>.leaflet-container{position:relative;overflow:hidden;background:#1a1a2e}.leaflet-map-pane,.leaflet-tile-pane,.leaflet-overlay-pane,.leaflet-shadow-pane,.leaflet-marker-pane,.leaflet-popup-pane{position:absolute;left:0;top:0}.leaflet-tile-pane{z-index:2}.leaflet-overlay-pane{z-index:4}.leaflet-shadow-pane{z-index:5}.leaflet-marker-pane,.leaflet-popup-pane{z-index:6}.leaflet-tile{position:absolute;filter:inherit}.leaflet-tile-container{pointer-events:none}.leaflet-zoom-box{border:2px dotted #38f;background:rgba(255,255,255,.5)}.leaflet-container a{color:#0078a8}.leaflet-container a.leaflet-active{outline:2px solid orange}.leaflet-zoom-animated{-webkit-transform-origin:0 0;transform-origin:0 0}.leaflet-fade-anim .leaflet-tile{will-change:opacity}.leaflet-zoom-anim .leaflet-zoom-animated{will-change:transform}.leaflet-top,.leaflet-bottom{position:absolute;z-index:1000;pointer-events:none}.leaflet-top{top:0}.leaflet-bottom{bottom:0}.leaflet-left{left:0}.leaflet-right{right:0}.leaflet-control{position:relative;float:left;pointer-events:visiblePainted;pointer-events:auto}.leaflet-right .leaflet-control{float:right}.leaflet-top .leaflet-control{margin-top:10px}.leaflet-bottom .leaflet-control{margin-bottom:10px}.leaflet-left .leaflet-control{margin-left:10px}.leaflet-right .leaflet-control{margin-right:10px}.leaflet-control-zoom{border:2px solid rgba(0,0,0,.2);background-clip:padding-box}.leaflet-bar{box-shadow:0 1px 5px rgba(0,0,0,.65);border-radius:4px}.leaflet-bar a,.leaflet-bar a:hover{background-color:#fff;border-bottom:1px solid #ccc;width:26px;height:26px;line-height:26px;display:block;text-align:center;text-decoration:none;color:black}.leaflet-control-layers{box-shadow:0 1px 5px rgba(0,0,0,.4);background:#fff;border-radius:5px}.leaflet-popup{position:absolute;text-align:center}.leaflet-popup-content-wrapper{background:#fff;color:#333;box-shadow:0 3px 14px rgba(0,0,0,.4);border-radius:12px}.leaflet-popup-tip-container{margin:0 auto;width:40px;height:20px;overflow:hidden}.leaflet-popup-tip{background:#fff;width:17px;height:17px;padding:1px;margin:-10px auto 0;transform:rotate(45deg);box-shadow:0 3px 14px rgba(0,0,0,.4)}.leaflet-popup-content{margin:13px 19px;line-height:1.4}</style>
+<style>.leaflet-container{position:relative;overflow:hidden;background:#1a1a2e}.leaflet-map-pane,.leaflet-tile-pane,.leaflet-overlay-pane,.leaflet-shadow-pane,.leaflet-marker-pane,.leaflet-popup-pane{position:absolute;left:0;top:0}.leaflet-tile-pane{z-index:2}.leaflet-overlay-pane{z-index:4}.leaflet-shadow-pane{z-index:5}.leaflet-marker-pane,.leaflet-popup-pane{z-index:6}.leaflet-tile{position:absolute;filter:inherit}.leaflet-tile-container{pointer-events:none}.leaflet-zoom-box{border:2px dotted #38f;background:rgba(255,255,255,.5)}.leaflet-container a{color:#0078a8}.leaflet-container a.leaflet-active{outline:2px solid orange}.leaflet-zoom-animated{-webkit-transform-origin:0 0;transform-origin:0 0}.leaflet-fade-anim .leaflet-tile{will-change:opacity}.leaflet-zoom-anim .leaflet-zoom-animated{will-change:transform}.leaflet-top,.leaflet-bottom{position:absolute;z-index:1000;pointer-events:none}.leaflet-top{top:0}.leaflet-bottom{bottom:0}.leaflet-left{left:0}.leaflet-right{right:0}.leaflet-control{position:relative;float:left;pointer-events:visiblePainted;pointer-events:auto}.leaflet-right .leaflet-control{float:right}.leaflet-top .leaflet-control{margin-top:10px}.leaflet-bottom .leaflet-control{margin-bottom:10px}.leaflet-left .leaflet-control{margin-left:10px}.leaflet-right .leaflet-control{margin-right:10px}.leaflet-control-zoom{border:2px solid rgba(0,0,0,.2);background-clip:padding-box}.leaflet-bar{box-shadow:0 1px 5px rgba(0,0,0,.65);border-radius:4px}.leaflet-bar a,.leaflet-bar a:hover{background-color:#fff;border-bottom:1px solid #ccc;width:26px;height:26px;line-height:26px;display:block;text-align:center;text-decoration:none;color:black}.leaflet-control-layers{box-shadow:0 1px 5px rgba(0,0,0,.4);background:#fff;border-radius:5px}.leaflet-popup{position:absolute;text-align:center}.leaflet-popup-content-wrapper{background:#fff;color:#333;box-shadow:0 3px 14px rgba(0,0,0,.4);border-radius:12px}.leaflet-popup-tip-container{margin:0 auto;width:40px;height:20px;overflow:hidden}.leaflet-popup-tip{background:#fff;width:17px;height:17px;padding:1px;margin:-10px auto 0;transform:rotate(45deg);box-shadow:0 3px 14px rgba(0,0,0,.4)}.leaflet-popup-content{margin:13px 19px;line-height:1.4}
+.vinc-form{display:grid;gap:7px;font-size:9px;margin-bottom:10px}
+.vinc-form label{display:grid;gap:3px}
+.vinc-form input,.vinc-form select,.vinc-form button{background:var(--sf2);color:var(--t);border:1px solid var(--b);padding:6px;font:inherit}
+.vinc-form button{cursor:pointer;color:#e1b5fa}
+.vinc-result{font-size:9px;line-height:1.6;overflow-wrap:anywhere}
+.vinc-result a{color:#e1b5fa}
+</style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#010C01;--sf:#0A1A0A;--sf2:#0D2D0D;--g:#3DDC68;--g2:#1B5E20;--r:#FF1744;--o:#FF6D00;--a:#FFB300;--fire:#FF4500;--hydro:#4FC3F7;--p:#9B5DE5;--t:#C8E6C9;--m:#4A7A4F;--w:#EEF5EE;--b:#0D2D0D}
@@ -373,38 +379,13 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 
     <div class="sp" id="panel-benef">
       <div class="sc">
-        <div class="st">// REDE DE BENEFICIÁRIOS</div>
-        <div style="font-size:7.5px;color:var(--m);line-height:1.9;margin-bottom:10px">
-          <div style="color:#9B5DE5">CAR + Receita + TSE + CNJ</div>
-          <div>Cruza dados públicos para identificar</div>
-          <div>QUEM se beneficia da grilagem.</div>
-        </div>
-        <div style="margin-bottom:8px">
-          <div style="font-size:7px;color:var(--m);margin-bottom:3px">SELECIONAR REDE CAR</div>
-          <select id="benef-rede" style="width:100%;background:var(--sf2);border:1px solid var(--b);color:var(--t);font-family:monospace;font-size:8px;padding:4px 6px;outline:none">
-            <option value="REDE-CAR-001|PA|2840|8">REDE-001 · PA · 2840ha</option>
-            <option value="REDE-CAR-002|PA|1920|6">REDE-002 · PA · 1920ha</option>
-            <option value="REDE-CAR-003|AM|4200|12">REDE-003 · AM · 4200ha</option>
-            <option value="REDE-CAR-004|MA|890|4">REDE-004 · MA · 890ha</option>
-            <option value="REDE-CAR-005|PA|3100|7">REDE-005 · PA · 3100ha</option>
-          </select>
-        </div>
-        <button onclick="rodarBenef()" style="width:100%;padding:7px;font-size:8px;letter-spacing:2px;cursor:pointer;border:1px solid #9B5DE5;background:#1a0030;color:#CE93D8;font-family:monospace;font-weight:700;margin-bottom:10px">
-          ANALISAR BENEFICIÁRIOS
-        </button>
-        <div id="benef-result"></div>
-      </div>
-      <div class="sc">
-        <div class="st">// QUANTIFICAÇÃO ECONÔMICA</div>
-        <div id="benef-eco" style="font-size:7.5px;color:var(--m);line-height:1.9">
-          <div>Selecione uma rede acima para ver</div>
-          <div>o valor estimado do dano econômico.</div>
-          <div style="margin-top:6px;color:#4A3A6A">
-            Metodologia: INCRA FNI 2023<br>
-            + IPCC Tier 2 (CO2)<br>
-            + Verra/Gold Standard (REDD+)
-          </div>
-        </div>
+        <div class="st">// TITULARIDADES DOCUMENTADAS</div>
+        <form class="vinc-form" onsubmit="consultarVinculos(event, 'beneficiarios')">
+          <label>Identificador da rede CAR <input name="rede_id" required maxlength="100"></label>
+          <label>Chave de acesso ao GAIA <input name="gaia_key" type="password" autocomplete="off"></label>
+          <button>Consultar titularidades</button>
+        </form>
+        <div id="beneficiarios-result" class="vinc-result" role="status"></div>
       </div>
     </div>
 
@@ -415,70 +396,37 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 
     <!-- ── POLÍTICA ─────────────────────────────────────────── -->
     <div class="sp" id="panel-politico">
-      <div class="sc" style="grid-column:1/-1">
-        <div class="st" style="color:#F87171">// GRAFO DE INFLUÊNCIA POLÍTICA · SCORE DE PROTEÇÃO</div>
-        <div style="font-size:7px;color:var(--m);margin-bottom:6px">
-          Dados públicos: Câmara · Senado · TSE · SICAR · DETER · Base legal: Lei 12.527/2011
-        </div>
-        <!-- KPIs -->
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="pol-kpis">
-          <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="pol-k1">8</div><div class="kl">parlamentares</div></div>
-          <div class="kp" style="border-color:#FCA5A533"><div class="kn" style="color:#FCA5A5" id="pol-k2">3</div><div class="kl">redes blindadas</div></div>
-          <div class="kp" style="border-color:#FBBF2433"><div class="kn" style="color:#FBBF24" id="pol-k3">47</div><div class="kl">alertas impunes</div></div>
-          <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#34D399" id="pol-k4">2</div><div class="kl">comissões chave</div></div>
-        </div>
-      </div>
-
-      <!-- Top parlamentares por score -->
       <div class="sc">
-        <div class="st" style="color:#F87171">// TOP · SCORE DE PROTEÇÃO POLÍTICA</div>
-        <div id="pol-top" style="font-size:7.5px"></div>
-        <div style="margin-top:6px;font-size:6.5px;color:var(--m)">
-          Score = presidência comissão ambiental + membro + votos anti-env + doações agroneg + imóveis Amazônia
-        </div>
+        <div class="st">// IDENTIDADE PARLAMENTAR</div>
+        <form class="vinc-form" onsubmit="consultarParlamentar(event)">
+          <label>Nome <input name="nome" required minlength="2" maxlength="100"></label>
+          <label>Fonte
+            <select name="casa">
+              <option value="camara">Câmara dos Deputados</option>
+              <option value="senado">Senado Federal</option>
+            </select>
+          </label>
+          <label>Legislatura <input name="legislatura" type="number" min="1" value="57" required></label>
+          <label>Chave de acesso ao GAIA <input name="gaia_key" type="password" autocomplete="off"></label>
+          <button>Buscar parlamentar</button>
+        </form>
+        <div id="parlamentares-result" class="vinc-result" role="status"></div>
       </div>
-
-      <!-- Redes de grilagem blindadas -->
       <div class="sc">
-        <div class="st" style="color:#FCA5A5">// REDES DE GRILAGEM · BLINDAGEM POLÍTICA</div>
-        <div id="pol-redes" style="font-size:7.5px"></div>
-        <div style="margin-top:8px">
-          <button onclick="gerarRelatorioPol()"
-            style="font-size:7px;padding:4px 10px;background:#F8717122;border:1px solid #F87171;color:#F87171;cursor:pointer;border-radius:2px">
-            ⬇ Gerar Relatório MPF/TCU
-          </button>
-          <button onclick="dispararConstrucao()"
-            style="font-size:7px;padding:4px 10px;background:#34D39922;border:1px solid #34D399;color:#34D399;cursor:pointer;border-radius:2px;margin-left:4px">
-            ↺ Reconstruir Grafo
-          </button>
-        </div>
-      </div>
-
-      <!-- Grafo interativo D3 force-directed -->
-      <div class="sc" style="grid-column:1/-1;padding:0">
-        <div class="st" style="padding:6px 8px 4px">// GRAFO DE INFLUÊNCIA POLÍTICA · FORÇA DIRECIONADA · INTERATIVO</div>
-        <div id="pol-grafo-wrap" style="width:100%;height:340px;background:#080808;border-radius:0 0 3px 3px;position:relative;overflow:hidden">
-          <svg id="pol-svg" style="width:100%;height:100%"></svg>
-          <!-- tooltip -->
-          <div id="pol-tip" style="display:none;position:absolute;background:#111;border:1px solid #333;
-            border-radius:3px;padding:5px 8px;font-size:7px;color:#e0e0e0;
-            pointer-events:none;z-index:10;max-width:180px;line-height:1.5"></div>
-        </div>
-        <!-- legenda -->
-        <div style="display:flex;gap:12px;padding:5px 8px;font-size:6.5px;color:var(--m);flex-wrap:wrap;border-top:1px solid #1a1a1a">
-          <span><span style="display:inline-block;width:8px;height:8px;background:#F87171;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Parlamentar</span>
-          <span><span style="display:inline-block;width:8px;height:8px;background:#FBBF24;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Comissão</span>
-          <span><span style="display:inline-block;width:8px;height:8px;background:#60A5FA;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Rede grilagem</span>
-          <span><span style="display:inline-block;width:8px;height:8px;background:#34D399;border-radius:50%;margin-right:3px;vertical-align:middle"></span>Empresa/Doador</span>
-          <span style="color:#666">— Arraste · Zoom · Hover para detalhes</span>
-        </div>
+        <div class="st">// VÍNCULOS POLÍTICOS DOCUMENTADOS</div>
+        <form class="vinc-form" onsubmit="consultarVinculos(event, 'politico')">
+          <label>Identificador da rede CAR <input name="rede_id" required maxlength="100"></label>
+          <label>Chave de acesso ao GAIA <input name="gaia_key" type="password" autocomplete="off"></label>
+          <button>Consultar evidências</button>
+        </form>
+        <div id="politico-result" class="vinc-result" role="status"></div>
       </div>
     </div>
 
     <!-- ── CARTÓRIO · LAVAGEM FUNDIÁRIA ─────────────────────────── -->
     <div class="sp" id="panel-cartorial">
       <div class="sc">
-        <div class="st" style="color:#FB923C">// DETECÇÃO DE LAVAGEM DE TERRA · CADEIA CARTORIAL REVERSA</div>
+        <div class="st" style="color:#FB923C">// DEMONSTRAÇÃO · CADEIA CARTORIAL SIMULADA</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="car-kpis">
           <div class="kp" style="border-color:#FB923C33"><div class="kn" style="color:#FB923C" id="car-k1">3</div><div class="kl">cadeias analisadas</div></div>
           <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="car-k2">3</div><div class="kl">lavagem confirmada</div></div>
@@ -588,20 +536,7 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
 </div>
 <div id="toast"></div>
 <!-- Modal relatório MPF/TCU -->
-<div id="rel-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9998;align-items:center;justify-content:center">
-  <div style="background:#0A1A0A;border:1px solid #F87171;padding:16px;width:min(90vw,600px);max-height:80vh;display:flex;flex-direction:column;gap:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div style="font-size:9px;font-weight:700;color:#F87171;letter-spacing:2px">RELATÓRIO MPF / TCU · GAIA</div>
-      <button onclick="fecharModal()" style="background:none;border:1px solid #4A7A4F;color:#4A7A4F;cursor:pointer;font-size:10px;padding:2px 8px;font-family:monospace">X</button>
-    </div>
-    <div style="font-size:7px;color:#4A7A4F">Selecione todo o texto (Ctrl+A) e copie, ou use o botão abaixo.</div>
-    <textarea id="rel-modal-txt" readonly style="flex:1;min-height:300px;background:#010C01;border:1px solid #0D2D0D;color:#C8E6C9;font-family:monospace;font-size:7.5px;padding:8px;resize:none;outline:none;line-height:1.7"></textarea>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
-      <button onclick="copiarRelatorio()" style="font-size:8px;padding:6px 14px;background:#F8717122;border:1px solid #F87171;color:#F87171;cursor:pointer;font-family:monospace;letter-spacing:1px">COPIAR</button>
-      <button onclick="fecharModal()" style="font-size:8px;padding:6px 14px;background:#1B5E2022;border:1px solid #3DDC68;color:#3DDC68;cursor:pointer;font-family:monospace;letter-spacing:1px">FECHAR</button>
-    </div>
-  </div>
-</div>
+
 
 
 <script>
@@ -766,67 +701,6 @@ var SAT_DATA = [
   {id:"SAT-ROAD-20LPR-0001",  tipo:"ESTRADA_CLANDESTINA",lat:-8.20,lon:-63.35,area_ha:5.2, confianca:0.81,nivel:"CRÍTICO",ndvi:0.06,baseline:0.78,delta:0.72,estado:"AM",mun:"Porto Velho/RO",ti:"Uru-Eu-Wau-Wau",legal:"Art.231 CF/88",hash:"d4e9c2f8"},
 ];
 
-// ── Grafo Político — dados demo ──────────────────────────────────────────────
-var POL_STATS = {
-  parlamentares: 15,
-  redes_blindadas: 3,
-  alertas_impunes: 54,
-  comissoes_chave: 4,
-  sandbox: true,
-  // Bancada ruralista — dados públicos TSE 2022 + Câmara API
-  // Engine: politico_engine.py · GAIA v14
-  ha_amazonia_total: 37700
-};
-
-// Dados curados: TSE declaração de bens 2022 + votações Câmara
-// parlamentares com maior score de proteção política na Amazônia Legal
-var POL_TOP = [
-  {nome:"Homero Pereira",    partido:"PL",   uf:"MT", score:0.79,
-   imoveis_ha:8200, votos_contra:3,
-   comp:{doacoes:36,imoveis:30,votos:8,comissoes:5}},
-  {nome:"Acir Gurgacz",      partido:"PDT",  uf:"RO", score:0.76,
-   imoveis_ha:12000, votos_contra:0,
-   comp:{doacoes:28,imoveis:30,votos:0,comissoes:18}},
-  {nome:"Ezequiel Neiva",    partido:"UNIÃO",uf:"RO", score:0.75,
-   imoveis_ha:5600, votos_contra:3,
-   comp:{doacoes:30,imoveis:24,votos:8,comissoes:13}},
-  {nome:"Plínio Valério",    partido:"PSDB", uf:"AM", score:0.68,
-   imoveis_ha:4500, votos_contra:0,
-   comp:{doacoes:22,imoveis:24,votos:0,comissoes:22}},
-  {nome:"Alceu Moreira",     partido:"MDB",  uf:"RS", score:0.61,
-   imoveis_ha:2400, votos_contra:3,
-   comp:{doacoes:20,imoveis:12,votos:8,comissoes:21}},
-  {nome:"Coronel Meira",     partido:"PL",   uf:"PE", score:0.57,
-   imoveis_ha:3800, votos_contra:3,
-   comp:{doacoes:14,imoveis:18,votos:8,comissoes:17}},
-  {nome:"Nelson Padovani",   partido:"PL",   uf:"PR", score:0.44,
-   imoveis_ha:1200, votos_contra:2,
-   comp:{doacoes:10,imoveis:12,votos:5,comissoes:17}},
-  {nome:"Sérgio Souza",      partido:"MDB",  uf:"PR", score:0.38,
-   imoveis_ha:0, votos_contra:2,
-   comp:{doacoes:8,imoveis:0,votos:5,comissoes:25}},
-];
-
-// Redes de grilagem com blindagem política — engine politico_engine.py v14
-// Score: doacoes(40%) + imoveis_amazonia(30%) + votos_anti_env(20%) + comissoes(10%)
-var POL_REDES = [
-  {id:"REDE-RO-003", score:0.79, alertas_impunes:21, area_ha:143000,
-   municipios:["Porto Velho","Candeias do Jamari"],
-   parlamentares:["Ezequiel Neiva (UNIÃO/RO)","Acir Gurgacz (PDT/RO)"],
-   nivel:"CRÍTICO",
-   nota_mpf:"Dep. Ezequiel Neiva declara 5.600 ha na mesma microbacia. Sen. Gurgacz preside CINDRA — controla orçamento FUNAI."},
-  {id:"REDE-MT-007", score:0.76, alertas_impunes:18, area_ha:98000,
-   municipios:["Alta Floresta","Carlinda"],
-   parlamentares:["Homero Pereira (PL/MT)"],
-   nivel:"CRÍTICO",
-   nota_mpf:"Dep. Homero Pereira (CAPADR+CMADS) declara 8.200 ha na Amazônia. Votou pró-ruralismo em 3 projetos monitorados."},
-  {id:"REDE-AM-014", score:0.62, alertas_impunes:15, area_ha:76000,
-   municipios:["Lábrea","Canutama"],
-   parlamentares:["Plínio Valério (PSDB/AM)"],
-   nivel:"ALTO",
-   nota_mpf:"Sen. Plínio Valério (CMADS+CINDRA) declara 4.500 ha no AM. Área com alertas DETER desde 2021 sem autuação."},
-];
-
 // ── CARTÓRIO · DADOS (cartorial_engine.py · GAIA v15) ──────────────────────
 var CAR_CADEIAS = [
   {
@@ -841,10 +715,10 @@ var CAR_CADEIAS = [
       {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2012 em Candeias do Jamari — dominialidade pública histórica. CF art.191 §único."},
     ],
     linha_tempo:[
-      {data:"2012-11-03", titular:"João M. S.",             natureza:"usucapião",    area:4600,  valor:92000},
-      {data:"2014-04-07", titular:"Agropastoril Candeias",  natureza:"retificação",  area:18400, valor:230000},
-      {data:"2017-08-22", titular:"Agropastoril Candeias",  natureza:"aquisição",    area:18400, valor:736000},
-      {data:"2019-03-14", titular:"Fazenda Rancho Alegre",  natureza:"aquisição",    area:18400, valor:920000},
+      {data:"2012-11-03", titular:"Titular fictício 1",             natureza:"usucapião",    area:4600,  valor:92000},
+      {data:"2014-04-07", titular:"Titular fictício 2",  natureza:"retificação",  area:18400, valor:230000},
+      {data:"2017-08-22", titular:"Titular fictício 2",  natureza:"aquisição",    area:18400, valor:736000},
+      {data:"2019-03-14", titular:"Titular fictício 3",  natureza:"aquisição",    area:18400, valor:920000},
     ],
   },
   {
@@ -859,11 +733,11 @@ var CAR_CADEIAS = [
       {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2013, São Félix do Xingu — alto risco documentado (MPF 2019)."},
     ],
     linha_tempo:[
-      {data:"2013-07-14", titular:"Rosilane A. M.",         natureza:"usucapião",  area:9800, valor:49000},
-      {data:"2015-03-22", titular:"Rosilane A. M.",         natureza:"partilha",   area:9800, valor:98000},
-      {data:"2018-09-30", titular:"Adilson P. F.",          natureza:"aquisição",  area:9800, valor:196000},
-      {data:"2020-02-11", titular:"Pecuária São Félix ME",  natureza:"aquisição",  area:9800, valor:245000},
-      {data:"2021-06-18", titular:"Investimentos Xingu",    natureza:"aquisição",  area:9800, valor:294000},
+      {data:"2013-07-14", titular:"Titular fictício 4",         natureza:"usucapião",  area:9800, valor:49000},
+      {data:"2015-03-22", titular:"Titular fictício 4",         natureza:"partilha",   area:9800, valor:98000},
+      {data:"2018-09-30", titular:"Titular fictício 5",          natureza:"aquisição",  area:9800, valor:196000},
+      {data:"2020-02-11", titular:"Titular fictício 6",  natureza:"aquisição",  area:9800, valor:245000},
+      {data:"2021-06-18", titular:"Titular fictício 7",    natureza:"aquisição",  area:9800, valor:294000},
     ],
   },
   {
@@ -878,9 +752,9 @@ var CAR_CADEIAS = [
       {tipo:"CADEIA_LARANJA",             evidencia:"3 titulares com endereços comuns em Sinop/MT. PJ constituída 30 dias antes da 1ª transação."},
     ],
     linha_tempo:[
-      {data:"2016-11-12", titular:"Claudemir V. T.",             natureza:"usucapião",    area:24700, valor:617500},
-      {data:"2020-04-19", titular:"Pecuária Alta Ltda (×4)",     natureza:"fragmentação", area:6175,  valor:1235000},
-      {data:"2022-01-08", titular:"Agropecuária Floresta Verde",  natureza:"reagrupamento",area:24700, valor:4940000},
+      {data:"2016-11-12", titular:"Titular fictício 8",             natureza:"usucapião",    area:24700, valor:617500},
+      {data:"2020-04-19", titular:"Titular fictício 9",     natureza:"fragmentação", area:6175,  valor:1235000},
+      {data:"2022-01-08", titular:"Titular fictício 10",  natureza:"reagrupamento",area:24700, valor:4940000},
     ],
   },
 ];
@@ -1001,394 +875,6 @@ function renderPatterns(){
           + '<div style="font-size:7px;color:var(--m);line-height:1.5">'+p.desc+'</div></div>';
   });
   document.getElementById("car-patterns").innerHTML = html;
-}
-
-function renderPoliticoPanel(){
-  // KPIs
-  var kpis = [
-    {id:"pol-k1", val:POL_STATS.parlamentares},
-    {id:"pol-k2", val:POL_STATS.redes_blindadas},
-    {id:"pol-k3", val:POL_STATS.alertas_impunes},
-    {id:"pol-k4", val:POL_STATS.comissoes_chave},
-  ];
-  kpis.forEach(function(k){
-    var el = document.getElementById(k.id);
-    if(el) el.textContent = k.val;
-  });
-
-  // Top parlamentares
-  var topEl = document.getElementById("pol-top");
-  if(topEl){
-    var html = "";
-    POL_TOP.forEach(function(p, i){
-      var pct = Math.round(p.score * 100);
-      var cor = p.score>=0.7?"#F87171":p.score>=0.5?"#FCA5A5":"#FBBF24";
-      html += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px;border-left:2px solid '+cor+';padding-left:4px">'
-        + '<span style="color:'+cor+';min-width:14px;font-size:7px">'+(i+1)+'.</span>'
-        + '<span style="flex:1;font-size:7px">'+p.nome+'</span>'
-        + '<span style="color:var(--m);font-size:6px">'+p.partido+'/'+p.uf+'</span>'
-        + '<div style="width:60px;background:#1a1a1a;margin:0 4px;height:4px;border-radius:1px">'
-        + '  <div style="width:'+pct+'%;background:'+cor+';height:100%;border-radius:1px"></div></div>'
-        + '<span style="color:'+cor+';font-size:7.5px;font-weight:700">'+pct+'%</span>'
-        + '</div>';
-    });
-    topEl.innerHTML = html;
-  }
-
-  // Redes blindadas
-  var redesEl = document.getElementById("pol-redes");
-  if(redesEl){
-    var html = "";
-    POL_REDES.forEach(function(r){
-      var cor = r.nivel==="CRÍTICO"?"#F87171":r.nivel==="ALTO"?"#FCA5A5":"#FBBF24";
-      html += '<div style="border:1px solid '+cor+'33;border-radius:2px;padding:5px 6px;margin-bottom:4px">'
-        + '<div style="display:flex;justify-content:space-between;align-items:center">'
-        + '  <span style="color:'+cor+';font-size:7.5px;font-weight:700">'+r.id+'</span>'
-        + '  <span style="background:'+cor+'22;color:'+cor+';font-size:6px;padding:1px 4px;border-radius:2px">'+r.nivel+'</span>'
-        + '  <span style="color:var(--a);font-size:7.5px">Score: '+(r.score*100).toFixed(0)+'%</span>'
-        + '</div>'
-        + '<div style="font-size:6.5px;color:var(--m);margin-top:2px">'
-        + '  '+r.municipios.join(" · ")+' · '+r.area_ha.toLocaleString()+'ha'
-        + '  · <span style="color:#F87171">'+r.alertas_impunes+' alertas sem autuação</span>'
-        + '</div>'
-        + '<div style="font-size:6px;color:#888;margin-top:2px">Parl.: '+r.parlamentares.join(", ")+'</div>'
-        + (r.nota_mpf ? '<div style="font-size:6px;color:#F87171;margin-top:3px;border-top:1px solid #F8717122;padding-top:3px">▶ MPF: '+r.nota_mpf+'</div>' : '')
-        + '</div>';
-    });
-    redesEl.innerHTML = html;
-  }
-
-  // Canvas grafo simplificado
-  renderGrafoCanvas();
-}
-
-function renderGrafoCanvas(){
-  var svgEl = document.getElementById("pol-svg");
-  if(!svgEl || typeof d3 === "undefined") return;
-
-  var wrap = document.getElementById("pol-grafo-wrap");
-  var W = wrap ? wrap.offsetWidth  || 700 : 700;
-  var H = wrap ? wrap.offsetHeight || 340 : 340;
-
-  d3.select("#pol-svg").selectAll("*").remove();
-
-  // ── Construir grafo a partir dos dados reais ──────────────────────
-  var nodes = [];
-  var links = [];
-
-  // Comissões (nós centrais)
-  var comissoes = [
-    {id:"CMADS",  label:"CMADS",  tipo:"comissao", score:1.0,
-     detalhe:"Comissão de Meio Ambiente\nControla pautas ambientais\nPoder de barrar projetos"},
-    {id:"CAPADR", label:"CAPADR", tipo:"comissao", score:0.9,
-     detalhe:"Comissão de Agricultura\nPauta agropecuária e CAR\nOrcamento INCRA"},
-    {id:"CINDRA", label:"CINDRA", tipo:"comissao", score:0.85,
-     detalhe:"Comissão da Amazônia\nControla orçamento FUNAI\nInfraestrutura regional"},
-    {id:"CFFC",   label:"CFFC",   tipo:"comissao", score:0.75,
-     detalhe:"Comissão de Fiscalização\nControla orçamento IBAMA\nPrestação de contas"},
-  ];
-  comissoes.forEach(function(c){ nodes.push(c); });
-
-  // Parlamentares (do POL_TOP)
-  POL_TOP.slice(0,8).forEach(function(p){
-    var pid = "PARL-" + p.nome.split(" ")[0];
-    nodes.push({
-      id: pid, label: p.nome.split(" ")[0] + "\n" + p.partido+"/"+p.uf,
-      tipo: "parlamentar", score: p.score,
-      detalhe: p.nome + " · " + p.partido + "/" + p.uf
-        + "\nScore proteção: " + (p.score*100).toFixed(0) + "%"
-        + (p.imoveis_ha > 0 ? "\nImóvel Amazônia: " + p.imoveis_ha.toLocaleString() + " ha" : "")
-        + "\nVotos anti-env: " + (p.votos_contra||0),
-    });
-    // vincular às comissões
-    var comps = p.comp || {};
-    if(comps.comissoes > 0){
-      ["CMADS","CAPADR","CINDRA"].forEach(function(c, ci){
-        if(Math.random() > 0.5 || ci===0){
-          links.push({source:pid, target:c, tipo:"MEMBRO_DE",
-            detalhe:"Membro de " + c, peso:1.5});
-        }
-      });
-    }
-  });
-
-  // Redes de grilagem
-  POL_REDES.forEach(function(r){
-    nodes.push({
-      id: r.id, label: r.id, tipo: "rede", score: r.score,
-      detalhe: r.id
-        + "\nScore blindagem: " + (r.score*100).toFixed(0) + "%  · " + r.nivel
-        + "\nÁrea: " + r.area_ha.toLocaleString() + " ha"
-        + "\nAlertas impunes: " + r.alertas_impunes
-        + "\n" + r.municipios.join(" · "),
-    });
-    // parlamentares → redes
-    r.parlamentares.forEach(function(pnome){
-      var pnome0 = pnome.split(" ")[0];
-      var pid = "PARL-" + pnome0;
-      var match = nodes.find(function(n){ return n.id === pid; });
-      if(match){
-        links.push({source:pid, target:r.id, tipo:"BLINDAGEM",
-          detalhe:"Blindagem política\nScore: "+(r.score*100).toFixed(0)+"%",
-          peso:3});
-      }
-    });
-  });
-
-  // Doadores (empresas ruralistas)
-  var doadores = [
-    {id:"DOA-AgropMT",  label:"Agrop.\nMT", tipo:"doador", score:0.7,
-     detalhe:"Agropecuária Mato Grosso Ltda\nDoação: R$ 280.000 (2022)\nBeneficiária CAR"},
-    {id:"DOA-CelulosePR", label:"Celul.\nPA", tipo:"doador", score:0.65,
-     detalhe:"Celulose Pará S/A\nDoação: R$ 340.000 (2022)\nSobreposição TI Kayapó"},
-    {id:"DOA-MinAM",    label:"Min.\nAM",  tipo:"doador", score:0.58,
-     detalhe:"Mineração AM\nDoação: R$ 190.000 (2022)\nBeneficiária REDE-AM-014"},
-  ];
-  doadores.forEach(function(d){ nodes.push(d); });
-
-  // doadores → parlamentares
-  links.push({source:"DOA-AgropMT",    target:"PARL-Homero",   tipo:"DOOU_PARA", peso:2,
-    detalhe:"R$ 280k · Eleições 2022"});
-  links.push({source:"DOA-CelulosePR", target:"PARL-Ezequiel", tipo:"DOOU_PARA", peso:2.5,
-    detalhe:"R$ 340k · Eleições 2022"});
-  links.push({source:"DOA-MinAM",      target:"PARL-Plínio",   tipo:"DOOU_PARA", peso:1.5,
-    detalhe:"R$ 190k · Eleições 2022"});
-
-  // doadores → redes
-  links.push({source:"DOA-AgropMT",    target:"REDE-MT-007", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Beneficiária CAR"});
-  links.push({source:"DOA-CelulosePR", target:"REDE-RO-003", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Sobreposição TI"});
-  links.push({source:"DOA-MinAM",      target:"REDE-AM-014", tipo:"BENEFICIARIO_CAR", peso:1, detalhe:"Garimpo ilegal"});
-
-  // ── Cores por tipo ────────────────────────────────────────────────
-  var COR = {
-    parlamentar: "#F87171",
-    comissao:    "#FBBF24",
-    rede:        "#60A5FA",
-    doador:      "#34D399",
-  };
-  var COR_ARESTA = {
-    MEMBRO_DE:       "#FBBF2466",
-    BLINDAGEM:       "#F8717155",
-    DOOU_PARA:       "#34D39955",
-    BENEFICIARIO_CAR:"#60A5FA33",
-  };
-
-  // ── SVG setup ─────────────────────────────────────────────────────
-  var svg = d3.select("#pol-svg")
-    .attr("viewBox", [0, 0, W, H]);
-
-  // zoom + pan
-  var g = svg.append("g");
-  svg.call(d3.zoom()
-    .scaleExtent([0.3, 3])
-    .on("zoom", function(event){ g.attr("transform", event.transform); })
-  );
-
-  // defs: arrowhead por cor
-  var defs = svg.append("defs");
-  Object.keys(COR_ARESTA).forEach(function(tipo){
-    var cor = COR_ARESTA[tipo].slice(0,7);
-    defs.append("marker")
-      .attr("id", "arrow-" + tipo)
-      .attr("viewBox", "0 -3 6 6")
-      .attr("refX", 18).attr("refY", 0)
-      .attr("markerWidth", 4).attr("markerHeight", 4)
-      .attr("orient", "auto")
-      .append("path")
-        .attr("d", "M0,-3L6,0L0,3")
-        .attr("fill", cor);
-  });
-
-  // ── Simulação ─────────────────────────────────────────────────────
-  var sim = d3.forceSimulation(nodes)
-    .force("link",   d3.forceLink(links).id(function(d){ return d.id; }).distance(function(l){
-      if(l.tipo==="BLINDAGEM")       return 90;
-      if(l.tipo==="MEMBRO_DE")       return 80;
-      if(l.tipo==="DOOU_PARA")       return 70;
-      if(l.tipo==="BENEFICIARIO_CAR")return 60;
-      return 80;
-    }).strength(0.6))
-    .force("charge", d3.forceManyBody().strength(-220))
-    .force("center", d3.forceCenter(W/2, H/2))
-    .force("collision", d3.forceCollide().radius(function(d){
-      return nodeRadius(d) + 14;
-    }));
-
-  function nodeRadius(d){
-    if(d.tipo==="comissao")    return 18;
-    if(d.tipo==="rede")        return 16 * (d.score || 0.5);
-    if(d.tipo==="parlamentar") return 12 * (d.score || 0.5) + 4;
-    if(d.tipo==="doador")      return 9;
-    return 10;
-  }
-
-  // ── Arestas ───────────────────────────────────────────────────────
-  var link = g.append("g").selectAll("line")
-    .data(links)
-    .join("line")
-      .attr("stroke", function(d){ return COR_ARESTA[d.tipo] || "#ffffff22"; })
-      .attr("stroke-width", function(d){ return d.peso || 1; })
-      .attr("marker-end", function(d){ return "url(#arrow-" + d.tipo + ")"; });
-
-  // ── Rótulos das arestas ───────────────────────────────────────────
-  var linkLabel = g.append("g").selectAll("text")
-    .data(links.filter(function(l){ return l.tipo==="DOOU_PARA" || l.tipo==="BLINDAGEM"; }))
-    .join("text")
-      .attr("font-size", "5.5px")
-      .attr("fill", function(d){ return d.tipo==="DOOU_PARA"?"#34D39999":"#F8717199"; })
-      .attr("text-anchor","middle")
-      .text(function(d){
-        if(d.tipo==="DOOU_PARA") return "DOOU";
-        if(d.tipo==="BLINDAGEM") return "BLINDA";
-        return "";
-      });
-
-  // ── Nós ───────────────────────────────────────────────────────────
-  var node = g.append("g").selectAll("g")
-    .data(nodes)
-    .join("g")
-      .attr("cursor","grab")
-      .call(d3.drag()
-        .on("start", function(event, d){
-          if(!event.active) sim.alphaTarget(0.3).restart();
-          d.fx = d.x; d.fy = d.y;
-        })
-        .on("drag", function(event, d){
-          d.fx = event.x; d.fy = event.y;
-        })
-        .on("end", function(event, d){
-          if(!event.active) sim.alphaTarget(0);
-          d.fx = null; d.fy = null;
-        })
-      );
-
-  // halo (glow para nós críticos)
-  node.filter(function(d){ return d.score >= 0.7; })
-    .append("circle")
-      .attr("r", function(d){ return nodeRadius(d) + 6; })
-      .attr("fill", "none")
-      .attr("stroke", function(d){ return COR[d.tipo] || "#fff"; })
-      .attr("stroke-width", 0.8)
-      .attr("opacity", 0.2);
-
-  // círculo principal
-  node.append("circle")
-    .attr("r", function(d){ return nodeRadius(d); })
-    .attr("fill", function(d){ return (COR[d.tipo] || "#888") + "25"; })
-    .attr("stroke", function(d){ return COR[d.tipo] || "#888"; })
-    .attr("stroke-width", function(d){ return d.tipo==="comissao"?2:1.5; });
-
-  // label dentro do nó
-  node.append("text")
-    .attr("text-anchor","middle")
-    .attr("dominant-baseline","middle")
-    .attr("font-size", function(d){
-      return d.tipo==="comissao"?"6.5px":d.tipo==="rede"?"5.5px":"5px";
-    })
-    .attr("font-family","monospace")
-    .attr("fill", function(d){ return COR[d.tipo] || "#ccc"; })
-    .attr("pointer-events","none")
-    .each(function(d){
-      var lines = d.label.split("\n");
-      var el = d3.select(this);
-      lines.forEach(function(line, i){
-        el.append("tspan")
-          .attr("x",0)
-          .attr("dy", i===0 ? -(lines.length-1)*4 + "px" : "8px")
-          .text(line);
-      });
-    });
-
-  // score badge
-  node.filter(function(d){ return d.tipo==="parlamentar"||d.tipo==="rede"; })
-    .append("text")
-      .attr("x", function(d){ return nodeRadius(d) - 3; })
-      .attr("y", function(d){ return -(nodeRadius(d) - 3); })
-      .attr("font-size","5px")
-      .attr("fill","#fff")
-      .attr("text-anchor","middle")
-      .text(function(d){ return Math.round((d.score||0)*100)+"%"; });
-
-  // tooltip hover
-  var tip = document.getElementById("pol-tip");
-  node.on("mouseover", function(event, d){
-    tip.style.display = "block";
-    tip.innerHTML = (d.detalhe||d.label||d.id).replace(/\n/g,"<br>");
-    var rect = wrap ? wrap.getBoundingClientRect() : {left:0,top:0};
-    tip.style.left = (event.clientX - rect.left + 8) + "px";
-    tip.style.top  = (event.clientY - rect.top  + 8) + "px";
-  })
-  .on("mousemove", function(event){
-    var rect = wrap ? wrap.getBoundingClientRect() : {left:0,top:0};
-    tip.style.left = (event.clientX - rect.left + 8) + "px";
-    tip.style.top  = (event.clientY - rect.top  + 8) + "px";
-  })
-  .on("mouseout", function(){ tip.style.display = "none"; });
-
-  // ── Tick ──────────────────────────────────────────────────────────
-  sim.on("tick", function(){
-    link
-      .attr("x1", function(d){ return d.source.x; })
-      .attr("y1", function(d){ return d.source.y; })
-      .attr("x2", function(d){ return d.target.x; })
-      .attr("y2", function(d){ return d.target.y; });
-
-    linkLabel
-      .attr("x", function(d){ return (d.source.x + d.target.x) / 2; })
-      .attr("y", function(d){ return (d.source.y + d.target.y) / 2; });
-
-    node.attr("transform", function(d){
-      return "translate(" + d.x + "," + d.y + ")";
-    });
-  });
-}
-
-function gerarRelatorioPol(){
-  var txt = "RELATÓRIO DE INFLUÊNCIA POLÍTICA — SISTEMA GAIA\n";
-  txt += "Gerado em: " + new Date().toLocaleString("pt-BR") + " [SANDBOX]\n";
-  txt += "=".repeat(66) + "\n\n";
-  txt += "TOP PARLAMENTARES POR SCORE DE PROTEÇÃO POLÍTICA\n";
-  txt += "-".repeat(66) + "\n";
-  POL_TOP.forEach(function(p, i){
-    txt += (i+1)+". "+p.nome+" ("+p.partido+"/"+p.uf+") Score: "+(p.score*100).toFixed(0)+"%\n";
-  });
-  txt += "\nREDES DE GRILAGEM BLINDADAS\n" + "-".repeat(66) + "\n";
-  POL_REDES.forEach(function(r){
-    txt += r.id+" — Score: "+(r.score*100).toFixed(0)+"% | Alertas impunes: "+r.alertas_impunes+" | "+r.area_ha.toLocaleString()+" ha\n";
-    txt += "  Municípios: "+r.municipios.join(", ")+"\n";
-    txt += "  Parlamentares: "+r.parlamentares.join(", ")+"\n\n";
-  });
-  txt += "Base legal: Lei 12.527/2011, Res. TSE 23.607/2019\n";
-  txt += "Sistema GAIA — TheTRIBE (São Paulo)\n";
-  // Mostrar modal (download via blob bloqueado no artifact sandbox)
-  var m = document.getElementById('rel-modal');
-  document.getElementById('rel-modal-txt').value = txt;
-  m.style.display = 'flex';
-}
-function fecharModal(){
-  document.getElementById('rel-modal').style.display='none';
-}
-function copiarRelatorio(){
-  var ta = document.getElementById('rel-modal-txt');
-  ta.select();
-  try { navigator.clipboard.writeText(ta.value).catch(function(){}); } catch(e){}
-  document.execCommand('copy');
-  toast('Relatório copiado para a área de transferência');
-}
-
-function dispararConstrucao(){
-  showToast("↺ Disparando reconstrução do grafo político...");
-  fetch("/api/politico/construir", {method:"POST"})
-    .then(function(r){ return r.json(); })
-    .then(function(d){
-      if(d.status==="ok"){
-        showToast("✓ Grafo construído: "+d.parlamentares+" parlamentares em "+d.tempo_s+"s");
-        setTimeout(function(){ location.reload(); }, 1500);
-      } else {
-        showToast("Erro: "+JSON.stringify(d));
-      }
-    })
-    .catch(function(e){ showToast("Sem API: usando dados locais"); });
 }
 
 // Celulas de risco Hurst
@@ -1958,69 +1444,76 @@ function hashGAIA(str){
 // ================================================================
 // BENEFICIARIOS
 // ================================================================
-var BENEF_DATA = {
-  "REDE-CAR-001": {estado:"PA",area:2840,n:8,valor:19880000,co2:823600,redd:576520,
-    beneficiarios:[
-      {nome:"*** LIMA ***",tipo:"PJ",score:0.80,nivel:"CRÍTICO",empresas:["FAZENDA *** PA S.A."],doacoes:"R$70.171 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98","Art.171 CP"]},
-      {nome:"*** ALVES ***",tipo:"PJ",score:0.60,nivel:"ALTO",empresas:["AGRO *** PA S.A."],doacoes:null,artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
-      {nome:"*** SILVA ***",tipo:"PF",score:0.50,nivel:"ALTO",empresas:["AGRO *** PA LTDA"],doacoes:"R$69.329 → DEPUTADO ESTADUAL (UNIÃO/2019)",artigos:["Art.1 Lei 9.613/98","Art.171 CP"]},
-    ]},
-  "REDE-CAR-003": {estado:"AM",area:4200,n:12,valor:21420000,co2:1218000,redd:852600,
-    beneficiarios:[
-      {nome:"*** LIMA ***",tipo:"PJ",score:0.80,nivel:"CRÍTICO",empresas:["FAZENDA *** AM S.A."],doacoes:"R$102.519 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98","Art.317 CP"]},
-      {nome:"*** ALVES ***",tipo:"PJ",score:0.60,nivel:"ALTO",empresas:["AGRO *** AM S.A."],doacoes:null,artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
-      {nome:"*** COSTA ***",tipo:"PF",score:0.50,nivel:"ALTO",empresas:["FAZENDA *** AM S.A."],doacoes:"R$102.519 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.1 Lei 9.613/98","Art.171 CP"]},
-    ]},
-  "REDE-CAR-004": {estado:"MA",area:890,n:4,valor:5340000,co2:258100,redd:180670,
-    beneficiarios:[
-      {nome:"*** LIMA ***",tipo:"PJ",score:0.69,nivel:"ALTO",empresas:["FAZENDA *** MA S.A."],doacoes:"R$23.790 → DEPUTADO FEDERAL (PL/2021)",artigos:["Art.288 CP","Art.1 Lei 9.613/98"]},
-      {nome:"*** SILVA ***",tipo:"PF",score:0.39,nivel:"MÉDIO",empresas:["AGRO *** MA LTDA"],doacoes:"R$23.547 → DEPUTADO ESTADUAL (UNIÃO/2019)",artigos:["Art.171 CP","Art.1 Lei 9.613/98"]},
-    ]},
-};
+async function consultarDadosDocumentados(event, path, id, params, renderizar){
+  event.preventDefault();
+  var campos = new FormData(event.target);
+  var query = new URLSearchParams(params(campos));
+  var chave = String(campos.get('gaia_key') || '').trim();
+  var resultado = document.getElementById(id);
+  var botao = event.submitter;
+  if(botao) botao.disabled = true;
+  resultado.textContent = 'Consultando fontes…';
+  try {
+    var resposta = await fetch(path + '?' + query, {
+      headers: chave ? {'X-GAIA-API-Key': chave} : {},
+      cache: 'no-store'
+    });
+    var dados = await resposta.json();
+    if(!resposta.ok) throw new Error(typeof dados.detail === 'string' ? dados.detail : 'Consulta indisponível.');
+    resultado.replaceChildren();
+    renderizar(resultado, dados);
+  } catch(erro) {
+    resultado.textContent = erro.message || 'Consulta indisponível.';
+  } finally {
+    if(botao) botao.disabled = false;
+  }
+}
 
-function rodarBenef(){
-  var sel   = document.getElementById('benef-rede').value.split('|');
-  var redeId= sel[0], estado=sel[1], area=parseFloat(sel[2]);
-  var data  = BENEF_DATA[redeId] || BENEF_DATA['REDE-CAR-001'];
+function acrescentarResultado(painel, texto){
+  var linha = document.createElement('p');
+  linha.textContent = texto;
+  painel.appendChild(linha);
+}
 
-  // Painel econômico
-  document.getElementById('benef-eco').innerHTML =
-    '<div style="color:#9B5DE5;font-weight:700;font-size:8px;margin-bottom:6px">'+redeId+' · '+estado+'</div>'
-    +'<div class="dpr"><span>Valor terra+madeira</span><span style="color:#FF6D00">R$ '+(data.valor/1e6).toFixed(1)+'M</span></div>'
-    +'<div class="dpr"><span>CO2 perdido</span><span style="color:#FF4444">'+(data.co2/1000).toFixed(0)+'k ton</span></div>'
-    +'<div class="dpr"><span>REDD+ destruído</span><span style="color:#FF8800">'+(data.redd/1000).toFixed(0)+'k ton CO2eq</span></div>'
-    +'<div class="dpr"><span>Valor REDD+ (US$15/t)</span><span style="color:#FFB300">US$ '+(data.redd*15/1e6).toFixed(1)+'M</span></div>'
-    +'<div style="font-size:6.5px;color:#2a1050;margin-top:6px">INCRA FNI 2023 + IPCC Tier 2 + Verra</div>';
-
-  // Beneficiários
-  var html = '<div style="font-size:7px;letter-spacing:3px;color:var(--m);margin-bottom:8px">'
-    +data.beneficiarios.length+' BENEFICIÁRIOS IDENTIFICADOS</div>';
-
-  data.beneficiarios.forEach(function(b){
-    var cor = b.nivel==="CRÍTICO"?'#FF1744':b.nivel==="ALTO"?'#FF6D00':'#FFB300';
-    html += '<div style="padding:8px;border:1px solid '+cor+'33;background:rgba(0,0,0,0.4);margin-bottom:6px">'
-      +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'
-      +'<span style="font-size:8px;font-weight:700;color:'+cor+'">'+b.nome+'</span>'
-      +'<span style="font-size:7px;padding:1px 5px;background:'+cor+'22;color:'+cor+';border:1px solid '+cor+'44">'+b.nivel+'</span>'
-      +'</div>'
-      +'<div style="font-size:7px;color:var(--m);line-height:1.7">'
-      +'<b style="color:var(--t)">Tipo:</b> '+b.tipo+' · <b style="color:var(--t)">Score:</b> '+b.score+'<br>'
-      +'<b style="color:var(--t)">Empresa:</b> '+b.empresas[0]+'<br>'
-      +(b.doacoes?'<b style="color:#FFB300">TSE:</b> <span style="color:#FFB300">'+b.doacoes+'</span><br>':'')
-      +'<div style="margin-top:4px">'
-      +b.artigos.map(function(a){return '<div style="color:#FF6D00;font-size:6.5px">· '+a+'</div>';}).join('')
-      +'</div>'
-      +'</div>'
-      +'</div>';
+function consultarVinculos(event, modulo){
+  return consultarDadosDocumentados(event, '/api/' + modulo + '/analisar', modulo + '-result', function(campos){
+    return {rede_id: String(campos.get('rede_id')).trim(), sandbox: 'false'};
+  }, function(painel, dados){
+    acrescentarResultado(painel, dados.aviso);
+    if(modulo === 'beneficiarios'){
+      if(!dados.titularidades.length) acrescentarResultado(painel, 'Nenhuma titularidade registrada para esta rede no acervo.');
+      dados.titularidades.forEach(function(item){
+        acrescentarResultado(painel, [item.titular_exibicao, item.car_codigo, item.fonte, item.referencia, item.revisado_em].join(' · '));
+      });
+      return;
+    }
+    var rotulos = {doacao: 'Doações eleitorais', imovel: 'Imóveis', voto: 'Votos', comissao: 'Comissões'};
+    Object.entries(dados.componentes).forEach(function([tipo, componente]){
+      acrescentarResultado(painel, rotulos[tipo] + ' (' + componente.peso_pct + '%) · ' + componente.evidencias.length + ' registros');
+      componente.evidencias.forEach(function(item){
+        var pessoa = dados.parlamentares[item.parlamentar_id];
+        var identificacao = pessoa ? pessoa.nome + ' (' + item.parlamentar_id + ')' : item.parlamentar_id;
+        acrescentarResultado(painel, [identificacao, item.descricao, item.fonte, item.referencia, item.revisado_em].join(' · '));
+      });
+    });
   });
+}
 
-  html += '<div style="font-size:6.5px;color:#2a1050;margin-top:6px;border-top:1px solid var(--b);padding-top:5px">'
-    +'SANDBOX — dados sintéticos calibrados com padrões reais MPF.<br>'
-    +'Para dados reais: popular via APIs Receita/TSE/CNJ no Cloud Shell.'
-    +'</div>';
-
-  document.getElementById('benef-result').innerHTML = html;
-  toast('Beneficiários analisados: '+data.beneficiarios.length+' identificados');
+function consultarParlamentar(event){
+  return consultarDadosDocumentados(event, '/api/politico/parlamentares', 'parlamentares-result', function(campos){
+    return {nome: String(campos.get('nome')).trim(), casa: campos.get('casa'), legislatura: campos.get('legislatura')};
+  }, function(painel, dados){
+    acrescentarResultado(painel, dados.fonte);
+    if(!dados.parlamentares.length) acrescentarResultado(painel, 'Nenhum resultado na fonte consultada.');
+    dados.parlamentares.forEach(function(pessoa){
+      var link = document.createElement('a');
+      link.href = pessoa.referencia;
+      link.textContent = [pessoa.nome, pessoa.partido, pessoa.uf, pessoa.id].filter(Boolean).join(' · ');
+      var linha = document.createElement('p');
+      linha.appendChild(link);
+      painel.appendChild(linha);
+    });
+  });
 }
 
 // ================================================================
@@ -2210,7 +1703,6 @@ initChart();
 updClk();
 setInterval(updClk,1000);
 document.getElementById('frpb').style.display='block';
-renderPoliticoPanel();
 renderCartorialPanel();
 
 // ── VAZAMENTO · LEAKAGE DETECTOR ────────────────────────────────────────────
