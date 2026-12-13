@@ -1145,13 +1145,20 @@ def register_endpoints(app) -> None:
                                    if not unicodedata.combining(c))
 
                 termo = normalizar(nome.strip())
-                pessoas = [
-                    {"id": f"SEN-{row['CodigoParlamentar']}", "nome": row["NomeParlamentar"],
-                     "uf": row["UfParlamentar"], "partido": row.get("SiglaPartidoParlamentar"),
-                     "referencia": f"{base}/{row['CodigoParlamentar']}"}
-                    for row in (item["IdentificacaoParlamentar"] for item in rows)
-                    if termo in normalizar(row["NomeParlamentar"])
-                ]
+                pessoas = []
+                for item in rows:
+                    pessoa = item["IdentificacaoParlamentar"]
+                    if termo not in normalizar(pessoa["NomeParlamentar"]):
+                        continue
+                    mandatos = item.get("Mandatos", {}).get("Mandato", [])
+                    estados = {m["UfParlamentar"] for m in mandatos if m.get("UfParlamentar")}
+                    codigo = pessoa["CodigoParlamentar"]
+                    pessoas.append({
+                        "id": f"SEN-{codigo}", "nome": pessoa["NomeParlamentar"],
+                        "uf": pessoa.get("UfParlamentar") or "/".join(sorted(estados)),
+                        "partido": pessoa.get("SiglaPartidoParlamentar"),
+                        "referencia": f"{base}/{codigo}",
+                    })
                 fonte = "Senado Federal · Dados Abertos"
             return {"sandbox": False, "fonte": fonte, "parlamentares": pessoas}
 

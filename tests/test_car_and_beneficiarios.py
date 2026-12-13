@@ -130,3 +130,23 @@ def test_vinculos_documentais_cruzam_chaves_e_resolvem_nome_oficial(client, monk
     assert vazio.json()["titularidades"] == []
     arquivo.write_text(json.dumps([{"tipo": "titularidade"}]))
     assert client.get("/api/politico/analisar", params=params).status_code == 503
+
+
+def test_busca_historica_senado_le_uf_do_mandato(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("GAIA_POLITICO_DEMO_DB", str(tmp_path / "politico.db"))
+
+    def dados_historicos(self, path):
+        assert path == "/senador/lista/legislatura/56"
+        return {"ListaParlamentarLegislatura": {"Parlamentares": {"Parlamentar": [{
+            "IdentificacaoParlamentar": {"CodigoParlamentar": "123", "NomeParlamentar": "Parlamentar Histórico"},
+            "Mandatos": {"Mandato": [{"UfParlamentar": "RO"}]},
+        }]}}}
+
+    monkeypatch.setattr(politico_engine.SenadoAPIConnector, "_get", dados_historicos)
+    politico_engine.register_endpoints(client.app)
+    response = client.get("/api/politico/parlamentares", params={
+        "nome": "historico", "casa": "senado", "legislatura": 56,
+    })
+    assert response.status_code == 200
+    parlamentar, = response.json()["parlamentares"]
+    assert (parlamentar["id"], parlamentar["uf"]) == ("SEN-123", "RO")
