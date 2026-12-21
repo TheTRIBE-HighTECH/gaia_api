@@ -307,7 +307,8 @@ def _init_car_cache():
 
 
 def _fetch_car_wfs(estado: str, municipio: str = "",
-                    bbox: Tuple = None, max_features: int = 500) -> List[Imovel]:
+                    bbox: Tuple = None, max_features: int = 500, *,
+                    car_codigo: str = "") -> List[Imovel]:
     """Busca uma amostra de imóveis reais via WFS público."""
     uf = estado.upper()
     if len(uf) != 2 or not uf.isascii() or not uf.isalpha():
@@ -320,7 +321,10 @@ def _fetch_car_wfs(estado: str, municipio: str = "",
     }
     if bbox:
         params["bbox"] = f"{bbox[0]},{bbox[1]},{bbox[2]},{bbox[3]},EPSG:4326"
-    if municipio:
+    if car_codigo:
+        escaped_code = car_codigo.replace("'", "''")
+        params["CQL_FILTER"] = f"cod_imovel = '{escaped_code}'"
+    elif municipio:
         escaped = municipio.replace("'", "''")
         params["CQL_FILTER"] = f"municipio ILIKE '%{escaped}%'"
     url = CAR_WFS_BASE + "?" + urllib.parse.urlencode(params)
@@ -337,7 +341,9 @@ def _fetch_car_wfs(estado: str, municipio: str = "",
     imoveis = _parse_car_features(features)
     if features and not imoveis:
         raise CARUnavailable("SICAR/WFS não retornou imóveis utilizáveis.")
-    if imoveis:
+    if car_codigo and any(imovel.car_codigo != car_codigo for imovel in imoveis):
+        raise CARUnavailable("SICAR/WFS retornou imóvel fora do filtro solicitado.")
+    if imoveis and not car_codigo:
         _save_car_cache(imoveis)
     return imoveis
 
@@ -1019,6 +1025,25 @@ def register_endpoints(app) -> None:
     try:
         from fastapi import Query as FQuery, HTTPException
         from fastapi.responses import PlainTextResponse
+
+        @app.get("/api/car/imovel")
+        def car_imovel(codigo: str = FQuery(..., pattern=r"^[A-Za-z]{2}-[0-9]{7}-[A-Fa-f0-9]{32}$")):
+            codigo = codigo.upper()
+            try:
+                imoveis = _fetch_car_wfs(codigo[:2], max_features=1, car_codigo=codigo)
+            except CARUnavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
+            if not imoveis:
+                raise HTTPException(404, "Código não encontrado na camada pública do SICAR.")
+            imovel = imoveis[0]
+            return {
+                "origem": CAR_WFS_SOURCE,
+                "car_codigo": imovel.car_codigo,
+                "estado": imovel.estado,
+                "municipio": imovel.municipio,
+                "area_ha": imovel.area_ha,
+                "status": imovel.status,
+            }
 
         @app.get("/api/car/analise")
         def car_analise(estado: str = FQuery("PA", pattern=r"^[A-Za-z]{2}$"),

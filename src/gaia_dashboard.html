@@ -399,6 +399,11 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
           <button>Preparar consulta</button>
         </form>
         <ul id="pesquisa-documental" class="vinc-result" aria-live="polite"></ul>
+        <form class="vinc-form" onsubmit="consultarImovelSicar(event)">
+          <label>Código CAR completo <input name="codigo" required maxlength="43" placeholder="UF-0000000-…"></label>
+          <button>Consultar SICAR</button>
+        </form>
+        <div id="sicar-imovel-result" class="vinc-result" role="status"></div>
         <p class="vinc-result">Use o Jusbrasil para localizar referências, confira o processo no tribunal e confirme a titularidade na matrícula.</p>
       </div>
     </div>
@@ -1503,7 +1508,7 @@ function prepararPesquisaDocumental(event){
   var fontes = [
     ['Buscar no Jusbrasil', jusbrasil.href],
     ['Localizar a consulta oficial do tribunal pelo DataJud', 'https://www.cnj.jus.br/sistemas/datajud/api-publica/'],
-    ['Consultar imóvel no SICAR', 'https://www.car.gov.br/publico/imoveis/index'],
+    ['Abrir consulta pública do SICAR', 'https://consultapublica.car.gov.br/publico/'],
     ['Localizar cartório e solicitar certidão no RI Digital', 'https://ridigital.org.br/'],
     ['Consultar atos no Diário Oficial da União', 'https://www.in.gov.br/consulta'],
     ['Consultar bens e receitas eleitorais no TSE', 'https://divulgacandcontas.tse.jus.br/']
@@ -1517,6 +1522,16 @@ function prepararPesquisaDocumental(event){
     link.rel = 'noopener noreferrer';
     linha.appendChild(link);
     lista.appendChild(linha);
+  });
+}
+
+function consultarImovelSicar(event){
+  return consultarDadosDocumentados(event, '/api/car/imovel', 'sicar-imovel-result', function(campos){
+    return {codigo: String(campos.get('codigo')).trim()};
+  }, function(painel, dados){
+    acrescentarResultado(painel, [dados.car_codigo, dados.municipio, dados.estado].join(' · '));
+    acrescentarResultado(painel, dados.area_ha + ' ha · Situação cadastral: ' + (dados.status || 'indisponível'));
+    acrescentarResultado(painel, dados.origem);
   });
 }
 
