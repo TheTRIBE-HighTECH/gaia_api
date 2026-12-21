@@ -72,3 +72,12 @@ O commit de 8 de dezembro de 2026, pelo horário de São Paulo, alterou `src/api
 A rota de telemetria anterior do HidroWeb exigia token. A análise agora usa o [serviço histórico público da ANA](https://telemetriaws1.ana.gov.br/ServiceANA.asmx?op=HidroSerieHistorica) e seleciona o maior trecho diário contínuo com dados consistidos. Validei a leitura de Óbidos, Porto Velho e Itaituba. Em Óbidos a análise ao vivo retornou 2.191 dias de 2018 a 2023. O relatório informa a data-base e indica quando o horizonte da projeção já terminou. A disponibilidade e a data da última observação variam por estação.
 
 O catálogo público SICAR/WFS lista camadas por UF. O conector consulta essas camadas e interpreta o esquema publicado. Validei a leitura e a persistência de dois imóveis do Pará em um banco descartável.
+
+## Localizar documentos em fontes públicas
+
+No painel de beneficiários, use **Pesquisa em fontes públicas**. Informe número público do processo, nome publicado ou código CAR. Município, UF ou assunto ajudam a reduzir homônimos. O painel prepara um link de busca no Jusbrasil e atalhos para as fontes oficiais. A consulta ao Jusbrasil é aberta pelo usuário e depende do acesso disponível no serviço.
+
+1. Localize no Jusbrasil o número do processo e a decisão. Confira os dados na consulta oficial do tribunal. A página do DataJud ajuda a identificar os tribunais e oferece acesso aos metadados públicos.
+2. Confirme o código CAR no SICAR e procure no processo ou em atos oficiais a matrícula e o cartório. Use a certidão do Registro de Imóveis para conferir titularidade e a data do vínculo.
+3. Cruze o titular com os registros eleitorais do TSE. Use a aba Política para recuperar o identificador oficial antes de conferir votos nominais e comissões no período.
+4. Registre apenas os vínculos revisados no acervo `GAIA_VINCULOS_ARQUIVO`. Preserve o número do processo, a decisão ou certidão consultada e a data da revisão. Um resultado de busca ou uma coincidência de nomes é uma pista.

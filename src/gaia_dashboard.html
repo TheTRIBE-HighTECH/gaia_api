@@ -387,6 +387,20 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
         </form>
         <div id="beneficiarios-result" class="vinc-result" role="status"></div>
       </div>
+      <div class="sc">
+        <div class="st">// PESQUISA EM FONTES PÚBLICAS</div>
+        <form class="vinc-form" onsubmit="prepararPesquisaDocumental(event)">
+          <label>Número público do processo, nome publicado ou código CAR
+            <input name="termo" required maxlength="160">
+          </label>
+          <label>Município, UF ou assunto (opcional)
+            <input name="contexto" maxlength="100">
+          </label>
+          <button>Preparar consulta</button>
+        </form>
+        <ul id="pesquisa-documental" class="vinc-result" aria-live="polite"></ul>
+        <p class="vinc-result">Use o Jusbrasil para localizar referências, confira o processo no tribunal e confirme a titularidade na matrícula.</p>
+      </div>
     </div>
 
     <div class="sp" id="panel-stats">
@@ -1473,6 +1487,37 @@ function acrescentarResultado(painel, texto){
   var linha = document.createElement('p');
   linha.textContent = texto;
   painel.appendChild(linha);
+}
+
+function prepararPesquisaDocumental(event){
+  event.preventDefault();
+  var campos = new FormData(event.target);
+  var termo = String(campos.get('termo')).trim();
+  var contexto = String(campos.get('contexto')).trim();
+  var lista = document.getElementById('pesquisa-documental');
+  lista.replaceChildren();
+  if(!termo) return;
+  var consulta = [termo, contexto].filter(Boolean).join(' ');
+  var jusbrasil = new URL('https://www.jusbrasil.com.br/busca');
+  jusbrasil.searchParams.set('q', consulta);
+  var fontes = [
+    ['Buscar no Jusbrasil', jusbrasil.href],
+    ['Localizar a consulta oficial do tribunal pelo DataJud', 'https://www.cnj.jus.br/sistemas/datajud/api-publica/'],
+    ['Consultar imóvel no SICAR', 'https://www.car.gov.br/publico/imoveis/index'],
+    ['Localizar cartório e solicitar certidão no RI Digital', 'https://ridigital.org.br/'],
+    ['Consultar atos no Diário Oficial da União', 'https://www.in.gov.br/consulta'],
+    ['Consultar bens e receitas eleitorais no TSE', 'https://divulgacandcontas.tse.jus.br/']
+  ];
+  fontes.forEach(function([titulo, url]){
+    var linha = document.createElement('li');
+    var link = document.createElement('a');
+    link.textContent = titulo;
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    linha.appendChild(link);
+    lista.appendChild(linha);
+  });
 }
 
 function consultarVinculos(event, modulo){
