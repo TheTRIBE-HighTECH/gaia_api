@@ -58,6 +58,11 @@ from dataclasses import dataclass, field, asdict
 
 import numpy as np
 
+if __package__:
+    from .vinculos_documentais import AcervoIndisponivel, consultar_rede
+else:
+    from vinculos_documentais import AcervoIndisponivel, consultar_rede
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path:
@@ -362,11 +367,6 @@ def buscar_doacoes_tse(cpf_cnpj: str, ano: int = 2022) -> List[Dict]:
     return []
 
 
-# Chave pública CNJ DataJud (rotacionada pelo CNJ — verificar wiki)
-CNJ_API_KEY = os.getenv(
-    "CNJ_API_KEY",
-    "cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw"
-)
 CNJ_API_BASE = "https://api-publica.datajud.cnj.jus.br/api_publica"
 
 
@@ -387,6 +387,9 @@ def buscar_processos_cnj_por_bbox(
 
     NOTA: Rodar no Cloud Shell — este sandbox bloqueia api-publica.datajud.cnj.jus.br
     """
+    api_key = os.getenv("CNJ_API_KEY", "").strip()
+    if not api_key:
+        return []
     tribunal = f"TRF{_uf_to_trf(uf)}"
 
     # Assuntos relevantes para grilagem amazônica
@@ -426,7 +429,7 @@ def buscar_processos_cnj_por_bbox(
                 data=data_bytes,
                 headers={
                     "Content-Type":  "application/json",
-                    "Authorization": f"APIKey {CNJ_API_KEY}",
+                    "Authorization": f"APIKey {api_key}",
                     "User-Agent":    "GAIA-EnvMon/2.0 (TheTRIBE; pesquisa ambiental)",
                 }
             )
@@ -990,6 +993,13 @@ def register_endpoints(app) -> None:
 
         engine = BeneficiariosEngine()
 
+        def titularidades(rede_id: str):
+            try:
+                return [row.model_dump(mode="json", exclude_none=True, exclude={"titular_ref"})
+                        for row in consultar_rede(rede_id) if row.tipo == "titularidade"]
+            except AcervoIndisponivel as exc:
+                raise HTTPException(503, str(exc)) from exc
+
         @app.get("/api/beneficiarios/analisar")
         def benef_analisar(
             rede_id:   str   = FQ("REDE-CAR-001"),
@@ -999,9 +1009,17 @@ def register_endpoints(app) -> None:
             sandbox:   bool  = FQ(True),
         ):
             """
-            Identifica beneficiários de uma rede de grilagem.
-            Cruza CAR + Receita + TSE + CNJ.
+            Consulta titularidades documentadas ou executa a demonstração explícita.
             """
+            if not sandbox:
+                registros = titularidades(rede_id)
+                return {
+                    "sandbox": False, "rede_car_id": rede_id,
+                    "fonte_dados": "acervo_documental_revisado",
+                    "tipo_resultado": "titularidade_documentada",
+                    "n_vinculos": len(registros), "titularidades": registros,
+                    "aviso": "Titularidade documentada, sujeita à vigência do documento.",
+                }
             try:
                 report = engine.analisar_rede(
                     rede_id, estado, area_ha, n_imoveis, sandbox=sandbox
@@ -1032,7 +1050,14 @@ def register_endpoints(app) -> None:
             n_imoveis: int   = FQ(8),
             sandbox:   bool  = FQ(True),
         ):
-            """Relatório completo — formato para MPF/PGR"""
+            """Relatório de titularidades ou demonstração."""
+            if not sandbox:
+                registros = titularidades(rede_id)
+                return "\n".join([
+                    f"Titularidades documentadas da rede {rede_id}: {len(registros)}",
+                    *(f"{row['car_codigo']} · {row['titular_exibicao']} · {row['fonte']} · {row['referencia']}"
+                      for row in registros),
+                ])
             try:
                 report = engine.analisar_rede(
                     rede_id, estado, area_ha, n_imoveis, sandbox=sandbox

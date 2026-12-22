@@ -22,9 +22,25 @@ Em 9 de dezembro de 2026 consultei os catálogos Earth Search, CDSE e Planetary 
 | PostgreSQL / Cloud SQL | `DATABASE_URL` ou `DB_USER`, `DB_PASS`, `DB_NAME` e host/porta. No Cloud SQL via socket, use `CLOUD_SQL_CONNECTION_NAME` e conta de execução com Cloud SQL Client. DNS, endereço e nome do banco são parâmetros. |
 | Secret Manager e deploy | Identidade de execução com acesso aos segredos necessários. A conta do build precisa gravar no Artifact Registry. O agendador precisa de uma identidade autorizada a executar o job. |
 | Claude | `ANTHROPIC_API_KEY`, acesso ao modelo configurado e SDK. |
-| CAR, HidroWeb e DataJud | As consultas públicas a CAR e HidroWeb não têm chave configurada no código. A busca DataJud usa `CNJ_API_KEY`. A análise real de beneficiários também exige uma base verificável de vinculação entre imóveis e titulares, que a chave DataJud não fornece. |
+| CAR, HidroWeb e DataJud | As consultas públicas a CAR e HidroWeb não têm chave configurada no código. A busca auxiliar de processos DataJud usa `CNJ_API_KEY`. |
+| Titularidades e análise política | Monte o acervo revisado no servidor e informe o caminho em `GAIA_VINCULOS_ARQUIVO`. Câmara e Senado são consultados via Dados Abertos. |
 | Custódia | OpenTimestamps usa calendários públicos e `BITCOIN_RPC_URL` para validar prova em um nó Bitcoin mainnet. O RPC pode conter autenticação. Polygon precisa de `POLYGON_PRIVATE_KEY`, `POLYGON_CONTRACT`, RPC PoS (`POLYGON_RPC`) e saldo para taxas. O envio Bitcoin OP_RETURN direto não está implementado. |
 | Modelos | `GAIA_MODELS` indica o caminho dos pesos. Modelos privados ou com acesso restrito precisam de autorização no respectivo registro. |
+
+## Titularidades e vínculos políticos
+
+`GAIA_VINCULOS_ARQUIVO` aponta para um arquivo JSON em UTF-8 com uma lista de registros conferidos. Mantenha o arquivo fora do Git e monte-o com acesso de leitura para o serviço. Cada registro exige `rede_id`, `tipo`, `fonte`, `referencia` do documento, `revisado_em` em formato ISO e `descricao`. Use os tipos abaixo.
+
+| Tipo | Campos de vínculo |
+| --- | --- |
+| `titularidade` | `car_codigo`, `titular_ref` (identificador interno sem CPF/CNPJ em claro) e `titular_exibicao` (forma autorizada para exibição). Para titular que seja parlamentar, informe também `parlamentar_id`. |
+| `doacao` | `car_codigo` e `titular_ref` iguais aos do registro de titularidade da mesma rede, além do `parlamentar_id` do destinatário. Consulte a prestação eleitoral do TSE e preserve a referência da campanha. |
+| `imovel` | `car_codigo`, `titular_ref` e `parlamentar_id` iguais aos do registro de titularidade da mesma rede. Preserve a referência da declaração e a conferência do imóvel. |
+| `voto`, `comissao` | `parlamentar_id` e referência do voto nominal ou da composição da comissão. O relatório só cruza esses registros com parlamentares ligados à rede por imóvel ou doação documentada. |
+
+Consulte `GET /api/politico/parlamentares?nome=...&casa=camara&legislatura=54` para localizar o identificador oficial. A Câmara e o Senado aceitam legislaturas históricas. Para a legislatura atual, o Senado lista parlamentares em exercício. Use `DEP-<id>` ou `SEN-<id>` no acervo. O GAIA resolve os nomes com o órgão competente pelo identificador e apresenta as referências junto às evidências. Os pesos do método são 40% para doações, 30% para imóveis, 20% para votos e 10% para comissões. O score fica indisponível enquanto faltar uma metodologia de calibração com cobertura documentada.
+
+O cruzamento exige as referências conferidas pelo operador. A API pública do DataJud fornece metadados processuais e a consulta por município ou classe processual é insuficiente para atribuir titularidade. [API pública DataJud](https://www.cnj.jus.br/sistemas/datajud/api-publica/)
 
 ## Atualização automática do DETER
 
@@ -56,3 +72,14 @@ O commit de 8 de dezembro de 2026, pelo horário de São Paulo, alterou `src/api
 A rota de telemetria anterior do HidroWeb exigia token. A análise agora usa o [serviço histórico público da ANA](https://telemetriaws1.ana.gov.br/ServiceANA.asmx?op=HidroSerieHistorica) e seleciona o maior trecho diário contínuo com dados consistidos. Validei a leitura de Óbidos, Porto Velho e Itaituba. Em Óbidos a análise ao vivo retornou 2.191 dias de 2018 a 2023. O relatório informa a data-base e indica quando o horizonte da projeção já terminou. A disponibilidade e a data da última observação variam por estação.
 
 O catálogo público SICAR/WFS lista camadas por UF. O conector consulta essas camadas e interpreta o esquema publicado. Validei a leitura e a persistência de dois imóveis do Pará em um banco descartável.
+
+## Localizar documentos em fontes públicas
+
+No painel de beneficiários, use **Pesquisa em fontes públicas**. Informe número público do processo, nome publicado ou código CAR. Município, UF ou assunto ajudam a reduzir homônimos. O painel prepara um link de busca no Jusbrasil e atalhos para as fontes oficiais. A consulta ao Jusbrasil é aberta pelo usuário e depende do acesso disponível no serviço.
+
+1. Localize no Jusbrasil o número do processo e a decisão. Confira os dados na consulta oficial do tribunal. A página do DataJud ajuda a identificar os tribunais e oferece acesso aos metadados públicos.
+2. Confirme o código CAR no SICAR e procure no processo ou em atos oficiais a matrícula e o cartório. Use a certidão do Registro de Imóveis para conferir titularidade e a data do vínculo.
+3. Cruze o titular com os registros eleitorais do TSE. Use a aba Política para recuperar o identificador oficial antes de conferir votos nominais e comissões no período.
+4. Registre apenas os vínculos revisados no acervo `GAIA_VINCULOS_ARQUIVO`. Preserve o número do processo, a decisão ou certidão consultada e a data da revisão. Um resultado de busca ou uma coincidência de nomes é uma pista.
+
+O botão **Consultar SICAR** aceita o código CAR completo e usa `GET /api/car/imovel?codigo=...`. O GAIA determina a UF pelo código e consulta o WFS 2.0 oficial com o campo `cod_imovel` da camada estadual, publicado no esquema do serviço. O retorno inclui município, UF, área e situação cadastral. A camada pública consultada não inclui titular nem matrícula. O GAIA distingue código ausente da camada (404) e serviço indisponível (503). [Catálogo WFS do SICAR](https://geoserver.car.gov.br/geoserver/sicar/wfs?service=WFS&version=2.0.0&request=GetCapabilities) · [Filtros ECQL no GeoServer](https://docs.geoserver.org/stable/en/user/tutorials/cql/cql_tutorial.html)
