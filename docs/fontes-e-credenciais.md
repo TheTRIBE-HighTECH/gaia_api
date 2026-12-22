@@ -83,3 +83,13 @@ No painel de beneficiários, use **Pesquisa em fontes públicas**. Informe núme
 4. Registre apenas os vínculos revisados no acervo `GAIA_VINCULOS_ARQUIVO`. Preserve o número do processo, a decisão ou certidão consultada e a data da revisão. Um resultado de busca ou uma coincidência de nomes é uma pista.
 
 O botão **Consultar SICAR** aceita o código CAR completo e usa `GET /api/car/imovel?codigo=...`. O GAIA determina a UF pelo código e consulta o WFS 2.0 oficial com o campo `cod_imovel` da camada estadual, publicado no esquema do serviço. O retorno inclui município, UF, área e situação cadastral. A camada pública consultada não inclui titular nem matrícula. O GAIA distingue código ausente da camada (404) e serviço indisponível (503). [Catálogo WFS do SICAR](https://geoserver.car.gov.br/geoserver/sicar/wfs?service=WFS&version=2.0.0&request=GetCapabilities) · [Filtros ECQL no GeoServer](https://docs.geoserver.org/stable/en/user/tutorials/cql/cql_tutorial.html)
+
+## Dados eleitorais do TSE
+
+Defina `GAIA_TSE_DB` para um arquivo SQLite em volume persistente acessível ao importador e ao backend. A carga importa bens, receitas e doadores originários da UF solicitada, de publicações com o esquema eleitoral adotado a partir de 2022.
+
+```bash
+python -m src.tse_import --ano 2024 --uf AC
+```
+
+Agende o comando no cron ou no agendador de jobs do ambiente para cada eleição e UF desejadas. O importador consulta os arquivos oficiais pela rede, compara a versão dos três CSVs e publica a carga em uma transação. Falhas preservam a versão anterior. A aba Política consulta a carga por ano, UF e `SQ_CANDIDATO`, com referência do CSV e data de importação. O cruzamento com a rede CAR usa o acervo documental revisado. [Portal de Dados Abertos do TSE](https://dadosabertos.tse.jus.br/)
