@@ -440,6 +440,18 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
         </form>
         <div id="politico-result" class="vinc-result" role="status"></div>
       </div>
+      <div class="sc">
+        <div class="st">// BENS E RECEITAS DO TSE</div>
+        <form class="vinc-form" onsubmit="consultarTse(event)">
+          <label>Ano eleitoral <input type="number" name="ano" min="2022" max="9999" required></label>
+          <label>UF <input name="uf" maxlength="2" required></label>
+          <label>Identificador da candidatura (SQ_CANDIDATO) <input name="candidato" inputmode="numeric" required></label>
+          <label>Tipo <select name="tipo"><option value="bens">Bens declarados</option><option value="receitas">Receitas</option></select></label>
+          <label>Chave de acesso ao GAIA <input name="gaia_key" type="password" autocomplete="off"></label>
+          <button>Consultar TSE</button>
+        </form>
+        <div id="tse-result" class="vinc-result" role="status"></div>
+      </div>
     </div>
 
     <!-- ── CARTÓRIO · LAVAGEM FUNDIÁRIA ─────────────────────────── -->
@@ -1556,6 +1568,44 @@ function consultarVinculos(event, modulo){
         acrescentarResultado(painel, [identificacao, item.descricao, item.fonte, item.referencia, item.revisado_em].join(' · '));
       });
     });
+  });
+}
+
+function consultarTse(event, offset, form){
+  return consultarDadosDocumentados(event, '/api/politico/tse', 'tse-result', function(campos){
+    return {
+      ano: campos.get('ano'), uf: String(campos.get('uf')).trim().toUpperCase(),
+      candidato: String(campos.get('candidato')).trim(), tipo: campos.get('tipo'), offset: offset || 0
+    };
+  }, function(painel, dados){
+    acrescentarResultado(painel, 'Importado em ' + dados.importado_em);
+    if(!dados.registros.length) acrescentarResultado(painel, 'Nenhum registro para esta candidatura.');
+    dados.registros.forEach(function(item){
+      if(item.VR_BEM_CANDIDATO !== undefined){
+        acrescentarResultado(painel, [item.DS_TIPO_BEM_CANDIDATO, item.DS_BEM_CANDIDATO, 'R$ ' + item.VR_BEM_CANDIDATO].join(' · '));
+      } else {
+        acrescentarResultado(painel, [item.DT_RECEITA, item.NM_DOADOR, item.DS_ORIGEM_RECEITA, 'R$ ' + item.VR_RECEITA].join(' · '));
+        item.doadores_originarios.forEach(function(doador){
+          acrescentarResultado(painel, 'Doador originário: ' + doador.NM_DOADOR_ORIGINARIO + ' · R$ ' + doador.VR_RECEITA);
+        });
+      }
+    });
+    Object.values(dados.fontes).forEach(function(fonte){
+      var link = document.createElement('a');
+      link.href = fonte.url;
+      link.textContent = fonte.arquivo;
+      var linha = document.createElement('p');
+      linha.appendChild(link);
+      painel.appendChild(linha);
+    });
+    if(dados.proximo_offset !== null){
+      var proxima = document.createElement('button');
+      proxima.textContent = 'Próxima página';
+      proxima.addEventListener('click', function(click){
+        consultarTse({preventDefault: function(){click.preventDefault();}, target: form || event.target, submitter: proxima}, dados.proximo_offset, form || event.target);
+      });
+      painel.appendChild(proxima);
+    }
   });
 }
 

@@ -74,8 +74,10 @@ from typing      import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 
 if __package__:
+    from . import tse_import
     from .vinculos_documentais import AcervoIndisponivel, consultar_rede, evidencias_politicas
 else:
+    import tse_import
     from vinculos_documentais import AcervoIndisponivel, consultar_rede, evidencias_politicas
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1105,6 +1107,25 @@ def register_endpoints(app) -> None:
                     for tipo, peso in pesos.items()
                 },
             }
+
+        @app.get("/api/politico/tse")
+        def consultar_tse(
+            ano: int = FQ(..., ge=2022, le=9999),
+            uf: str = FQ(..., pattern=r"^[A-Z]{2}$"),
+            candidato: str = FQ(..., pattern=r"^[0-9]{1,20}$"),
+            tipo: str = FQ("bens", pattern=r"^(bens|receitas)$"),
+            limite: int = FQ(25, ge=1, le=100),
+            offset: int = FQ(0, ge=0),
+        ):
+            if uf not in tse_import.UFS:
+                raise HTTPException(422, "UF inválida.")
+            try:
+                result = tse_import.consultar(ano, uf, candidato, tipo, limite, offset)
+            except sqlite3.Error as exc:
+                raise HTTPException(503, "Base eleitoral do TSE indisponível.") from exc
+            if result is None:
+                raise HTTPException(404, "Eleição e UF ainda não importadas.")
+            return result
 
         @app.get("/api/politico/parlamentares")
         def buscar_parlamentares(
