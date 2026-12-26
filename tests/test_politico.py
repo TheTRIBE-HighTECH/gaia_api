@@ -117,7 +117,7 @@ def feed(monkeypatch, tmp_path):
     def dav(url):
         if url == tse.RECEITA:
             return ["2026-01"]
-        return [f"{f}{n}.zip" for f in ("Socios", "Estabelecimentos", "Empresas") for n in range(10)]
+        return {f"{f}{n}.zip": None for f in ("Socios", "Estabelecimentos", "Empresas") for n in range(10)}
 
     def rf(url, length, version):
         if not url.endswith("0.zip"):

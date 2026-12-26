@@ -64,13 +64,20 @@ def digest(value):
     return hashlib.sha256(dump(value).encode()).hexdigest()
 
 
+def political_manager(db_path=None):
+    return DatabaseManager(DBConfig(sqlite_path=db_path or os.getenv("POLITICO_DB", POLITICO_DB)))
+
+
 def init_db(db_path=None, *, manager=None):
-    db = manager or DatabaseManager(DBConfig(sqlite_path=db_path or os.getenv("POLITICO_DB", POLITICO_DB)))
+    from src.receita_nacional import migrate as migrate_receita
+
+    db = manager or political_manager(db_path)
     with db.transaction() as conn:
         if conn.dialect.name == "postgresql":
             conn.execute(text("SELECT pg_advisory_xact_lock(765012635)"))
         else:
             conn.exec_driver_sql("BEGIN IMMEDIATE")
+        migrate_receita(conn)
         inspector = inspect(conn)
         if inspector.has_table("parlamentares") and "hash_registro" not in {
             c["name"] for c in inspector.get_columns("parlamentares")
@@ -157,6 +164,8 @@ class Batch:
     inserted: int = 0
     updated: int = 0
     ignored: int = 0
+    national_version: int | None = None
+    national_inserted: int = 0
 
     def snapshot(self, *tables, since=None):
         for table in tables:

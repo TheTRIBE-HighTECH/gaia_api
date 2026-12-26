@@ -7,13 +7,15 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import unicodedata
+import zlib
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import requests
 
@@ -68,14 +70,26 @@ def cached(key, writer):
     return path
 
 
+RF_PARTS = {"Empresas": 7, "Estabelecimentos": 30, "Socios": 11}
+RF_FILES = tuple(f"{part}{n}.zip" for part in RF_PARTS for n in range(10))
+RANGE_SIZE = 16 * 1024 * 1024
+
+
+class ReceitaError(ValueError):
+    """Mensagens operacionais sem dados de linhas, DSN ou cabeçalhos."""
+
+
 def dav(url):
     result = requests.request("PROPFIND", url, headers={"Depth": "1"}, timeout=45)
     if result.status_code != 207:
-        raise ValueError("Catálogo da Receita indisponível")
-    return [
-        node.text.rstrip("/").rsplit("/", 1)[-1]
-        for node in ElementTree.fromstring(result.content).iter("{DAV:}href")
-    ]
+        raise ReceitaError("Catálogo da Receita indisponível")
+    listing = {}
+    for item in ElementTree.fromstring(result.content).findall("{DAV:}response"):
+        name = item.findtext("{DAV:}href").rstrip("/").rsplit("/", 1)[-1]
+        tag = item.findtext(".//{DAV:}getetag")
+        size = item.findtext(".//{DAV:}getcontentlength")
+        listing[name] = (tag, int(size)) if tag and size else None
+    return listing
 
 
 def file_version(url):
@@ -84,26 +98,104 @@ def file_version(url):
     return meta.headers["ETag"], int(meta.headers["Content-Length"])
 
 
-def rf_file(url, length, version):
+def rf_manifest(month=None):
+    if month:
+        if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
+            raise ReceitaError("Competência inválida. Use AAAA-MM")
+        months = [month]
+    else:
+        months = sorted((m for m in dav(RECEITA) if re.fullmatch(r"\d{4}-\d{2}", m)), reverse=True)
+    for candidate in months:
+        base = RECEITA + candidate + "/"
+        listing = dav(base)
+        found = {
+            name for name in listing if re.fullmatch(r"(?:Empresas|Socios|Estabelecimentos)\d+\.zip", name)
+        }
+        if found - set(RF_FILES):
+            raise ReceitaError("Partições desconhecidas no catálogo da Receita")
+        if set(RF_FILES) != found:
+            continue
+        versions = {base + name: listing.get(name) or file_version(base + name) for name in RF_FILES}
+        if all(tag and size > 0 for tag, size in versions.values()):
+            return candidate, versions
+    raise ReceitaError("Sem competência completa da Receita")
+
+
+def rf_download(url, version, *, directory=None):
+    """Baixa uma parte com retomada HTTP condicionada à mesma versão da fonte."""
     etag, size = version
+    directory = directory or cache()
+    path = directory / digest([url, etag, size])
+    partial = path.with_suffix(".part")
+    if path.exists() and path.stat().st_size == size:
+        return path
+    if partial.exists() and partial.stat().st_size > size:
+        partial.unlink()
+    remaining = size - (partial.stat().st_size if partial.exists() else 0)
+    if shutil.disk_usage(directory).free < remaining:
+        raise ReceitaError("Espaço insuficiente no POLITICO_CACHE para o ZIP solicitado")
+    failures = 0
+    # Mesmo se o operador escolher um cache compartilhado, proteja o ZIP bruto.
+    with os.fdopen(os.open(partial, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600), "ab") as fp:
+        while fp.tell() < size:
+            start = fp.tell()
+            end = min(size, start + RANGE_SIZE) - 1
+            headers = {"If-Match": etag, "Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+            try:
+                with requests.get(url, headers=headers, stream=True, timeout=(15, 180)) as r:
+                    r.raise_for_status()
+                    if r.headers.get("ETag") != etag:
+                        raise ReceitaError("Versão da Receita mudou durante o download")
+                    wanted = f"bytes {start}-{end}/{size}"
+                    if r.status_code != 206 or r.headers.get("Content-Range") != wanted:
+                        raise ReceitaError("Intervalo incorreto na transferência da Receita")
+                    for part in r.iter_content(1024 * 1024):
+                        if fp.tell() + len(part) > end + 1:
+                            raise ReceitaError("Resposta excede o intervalo solicitado")
+                        fp.write(part)
+                    if fp.tell() != end + 1:
+                        raise requests.ConnectionError("Intervalo incompleto")
+                failures = 0
+            except requests.RequestException as exc:
+                code = exc.response.status_code if exc.response is not None else None
+                if failures >= 3 or code is not None and code < 500 and code not in {408, 429}:
+                    raise
+                time.sleep(2**failures)
+                failures += 1
+    os.replace(partial, path)
+    return path
 
-    def download(fp):
-        with requests.get(url, headers={"If-Match": etag}, stream=True, timeout=180) as r:
-            r.raise_for_status()
-            if r.headers["ETag"] != etag:
-                raise ValueError("Versão do CNPJ mudou durante a consulta")
-            for part in r.iter_content(1024 * 1024):
-                fp.write(part)
-            if fp.tell() != size:
-                raise ValueError("Arquivo da Receita incompleto")
 
-    with ZipFile(cached([url, etag], download)) as archive:
-        (member,) = archive.namelist()
-        with archive.open(member) as raw, io.TextIOWrapper(raw, encoding="latin1", newline="") as source:
-            for row in csv.reader(source, delimiter=";", strict=True):
-                if len(row) != length or not re.fullmatch("[0-9A-Z]{8}", row[0]):
-                    raise ValueError("Esquema da Receita incompatível")
-                yield row
+def rf_records(path, length):
+    try:
+        with ZipFile(path) as archive:
+            members = [m for m in archive.infolist() if not m.is_dir()]
+            if len(members) != 1 or not members[0].file_size:
+                raise ReceitaError("O ZIP da Receita deve conter um único arquivo com dados")
+            with (
+                archive.open(members[0]) as raw,
+                io.TextIOWrapper(raw, encoding="latin1", newline="") as source,
+            ):
+                for row in csv.reader(source, delimiter=";", strict=True):
+                    if len(row) != length or not re.fullmatch("[0-9A-Z]{8}", row[0]):
+                        raise ReceitaError("Esquema da Receita incompatível")
+                    yield row
+    except (BadZipFile, EOFError, zlib.error):
+        path.unlink(missing_ok=True)
+        raise ReceitaError("ZIP ou CRC da Receita inválido") from None
+
+
+def rf_file(url, length, version):
+    yield from rf_records(rf_download(url, version), length)
+
+
+def company_name(row):
+    # Naturezas.zip da Receita. O nome de empresário individual ou de natureza
+    # do grupo 4 pode ser o nome civil. Também descartar nomes que tragam CPF.
+    name = row[1].strip()
+    if row[2] == "2135" or row[2].startswith("4") or re.search(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}", name):
+        return None
+    return name or None
 
 
 def companies(db):
@@ -127,19 +219,8 @@ def cnpj(db, batch, last):
     by_root = defaultdict(set)
     for key in targets:
         by_root[key[:8]].add(key)
-    for month in sorted((m for m in dav(RECEITA) if re.fullmatch(r"\d{4}-\d{2}", m)), reverse=True):
-        base = RECEITA + month + "/"
-        filenames = set(dav(base))
-        parts = {"Empresas": 7, "Estabelecimentos": 30, "Socios": 11}
-        if all(f"{part}{idx}.zip" in filenames for part in parts for idx in range(10)):
-            break
-    else:
-        raise ValueError("Sem competência completa da Receita")
-    versions = {}
-    for part in parts:
-        for idx in range(10):
-            url = base + f"{part}{idx}.zip"
-            versions[url] = file_version(url)
+    month, versions = rf_manifest()
+    base = RECEITA + month + "/"
     batch.version = month + "|" + digest([sorted(targets), versions])
     if (
         last
@@ -151,7 +232,7 @@ def cnpj(db, batch, last):
         return
     batch.snapshot("proprietarios_pj", "socios_pj")
     names = {}
-    for part, length in parts.items():
+    for part, length in RF_PARTS.items():
         for idx in range(10):
             url = base + f"{part}{idx}.zip"
             for r in rf_file(url, length, versions[url]):
@@ -159,10 +240,10 @@ def cnpj(db, batch, last):
                 if r[0] not in by_root:
                     continue
                 if part == "Empresas":
-                    names[r[0]] = (r[1], url)
+                    names[r[0]] = (company_name(r), url)
                 elif part == "Estabelecimentos":
                     doc = "".join(r[:3])
-                    if doc in targets and r[0] in names:
+                    if doc in targets and r[0] in names and names[r[0]][0]:
                         name, name_url = names[r[0]]
                         opening = (
                             datetime.strptime(r[10], "%Y%m%d").date().isoformat()
@@ -181,7 +262,7 @@ def cnpj(db, batch, last):
                             data_abertura=opening,
                             competencia=month,
                         )
-                elif part == "Socios":
+                elif part == "Socios" and r[0] in names and names[r[0]][0]:
                     key = partner_key(r[2], r[3], qsa=True) if r[1] == "2" else None
                     for doc in sorted(by_root[r[0]]):
                         yield record(

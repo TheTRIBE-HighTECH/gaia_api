@@ -18,9 +18,10 @@ from fastapi.responses import PlainTextResponse
 
 from config.settings import logger
 from src import politico_sync as sync
-from src import tse_import
+from src import receita_nacional, tse_import
 from src.politico_cadeia import _gerar_resumo_mpf, analysis, graph
-from src.politico_db import POLITICO_DB, database, init_db
+from src.politico_db import POLITICO_DB, database, init_db, political_manager
+from src.politico_eleitoral import ReceitaError
 from src.politico_sync import SCHEDULER_SETUP_POLITICO
 from src.vinculos_documentais import (
     AcervoIndisponivel,
@@ -364,12 +365,49 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--popular-banco", action="store_true")
+    group.add_argument(
+        "--receita-nacional",
+        action="store_true",
+        help="Carrega Empresas, Estabelecimentos e Sócios do Brasil",
+    )
+    group.add_argument(
+        "--planejar-receita", action="store_true", help="Consulta o catálogo e os tamanhos dos ZIPs"
+    )
+    group.add_argument(
+        "--status-receita", action="store_true", help="Exibe o progresso e a competência nacional publicada"
+    )
+    parser.add_argument("--competencia", help="Competência da Receita no formato AAAA-MM")
     group.add_argument("--scheduler", action="store_true")
     group.add_argument("--analisar", action="store_true")
     group.add_argument("--bancada", action="store_true")
     parser.add_argument("--rede")
     args = parser.parse_args()
-    if args.scheduler:
+    if args.competencia and not (args.receita_nacional or args.planejar_receita):
+        parser.error("--competencia requer --receita-nacional ou --planejar-receita")
+    if args.planejar_receita:
+        try:
+            print(json.dumps(receita_nacional.plan(args.competencia), ensure_ascii=False))
+        except ReceitaError as exc:
+            parser.error(str(exc))
+        except OSError:
+            parser.error("Não foi possível consultar o catálogo ou acessar o cache da Receita")
+    elif args.status_receita:
+        print(json.dumps(receita_nacional.summary(political_manager(), include_job=True), ensure_ascii=False))
+    elif args.receita_nacional:
+        try:
+            state = sync.run(database(), "cnpj", nationwide=True, month=args.competencia)
+        except sync.Busy as exc:
+            parser.error(str(exc))
+        result = state["fontes"]["cnpj"]
+        print(
+            json.dumps(
+                {"cnpj": result, "receita_nacional": state["receita_nacional"], "erro": state["erro"]},
+                ensure_ascii=False,
+            )
+        )
+        if result["status"] != "ok":
+            raise SystemExit(1)
+    elif args.scheduler:
         print(SCHEDULER_SETUP_POLITICO)
     elif args.popular_banco:
         state = sync.run(database())

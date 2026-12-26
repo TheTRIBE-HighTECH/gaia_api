@@ -10,12 +10,14 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from config.settings import POLITICO_CRON, POLITICO_FALHAS, POLITICO_TTL, logger
 from src import politico_cadeia as chain
 from src import politico_eleitoral as electoral
 from src import politico_geo as geo
 from src import politico_legislativo as legislative
+from src import receita_nacional as national
 from src.politico_db import Batch, digest, dump, now, persist
 
 SOURCES = {
@@ -97,6 +99,7 @@ def status(db):
     ready = bool(result["vinculos"]["ultimo_sucesso"]) and len(finished) == len(INITIAL)
     return {
         "fontes": result,
+        "receita_nacional": national.summary(db),
         "pronto": ready,
         "progresso": {"concluidas": len(finished), "total": len(INITIAL)},
         "status": "ok"
@@ -152,6 +155,12 @@ def heartbeat(db, job, stop):
         try:
             with db.transaction() as conn:
                 renew(conn, job)
+        except OperationalError as exc:
+            # O escritor do SQLite renova a reserva no início e no fim de cada arquivo.
+            if "database is locked" in str(exc.orig):
+                continue
+            logger.error("Falha no banco ao renovar a reserva política %s", job)
+            return
         except Exception:
             logger.error("Não foi possível renovar a reserva política %s", job)
             return
@@ -183,7 +192,7 @@ def log_batch(conn, job, batch, started, state, error=None):
         err=error,
         n=batch.read,
         alert=alert,
-        ins=batch.inserted if not error else 0,
+        ins=batch.national_inserted + (batch.inserted if not error else 0),
         upd=batch.updated if not error else 0,
         ign=batch.ignored if not error else 0,
     )
@@ -202,7 +211,7 @@ def log_batch(conn, job, batch, started, state, error=None):
         logger.error("Alerta político: %s falhou %d vezes consecutivas", source, failures + 1)
 
 
-def run_source(db, job, source, last):
+def run_source(db, job, source, last, *, nationwide=False, refresh=True, month=None):
     start = now()
     batch = Batch(source)
     logger.info("Político %s · iniciando %s", job, source)
@@ -210,14 +219,21 @@ def run_source(db, job, source, last):
         renew(conn, job)
         log_batch(conn, job, batch, start, "executando")
     try:
-        # Download e validação fora da transação de escrita, inclusive no SQLite.
+        # O índice nacional confirma uma transação por arquivo antes da publicação.
         with tempfile.TemporaryFile(mode="w+t", encoding="utf8", dir=electoral.cache()) as spool:
-            for entry in SOURCES[source][0](db, batch, last):
+            if source == "cnpj" and nationwide:
+                stream = national.load(
+                    db, batch, last, lambda connection: renew(connection, job), refresh=refresh, month=month
+                )
+            else:
+                stream = SOURCES[source][0](db, batch, last)
+            for entry in stream:
                 spool.write(dump(entry) + "\n")
             spool.seek(0)
             with db.transaction() as conn:
                 renew(conn, job)
                 persist(conn, batch, map(json.loads, spool), now())
+                national.publish(conn, batch.national_version)
                 log_batch(conn, job, batch, start, "ok")
                 renew(conn, job)
         logger.info("Político %s · %s concluída · %s", job, source, batch)
@@ -225,7 +241,9 @@ def run_source(db, job, source, last):
     except Exception as exc:
         # Nunca gravar URLs com parâmetros, dados da linha, cabeçalhos ou DSN no erro.
         reason = type(exc).__name__
-        if isinstance(exc, KeyError) and str(exc.args[0]).isidentifier():
+        if isinstance(exc, electoral.ReceitaError):
+            reason += " · " + str(exc)
+        elif isinstance(exc, KeyError) and str(exc.args[0]).isidentifier():
             reason += " · coluna ausente " + str(exc.args[0])[:60]
         elif getattr(exc, "response", None) is not None:
             reason += f" · HTTP {exc.response.status_code}"
@@ -240,7 +258,7 @@ def run_source(db, job, source, last):
         return None
 
 
-def run(db, source="tudo", job=None):
+def run(db, source="tudo", job=None, *, nationwide=False, month=None):
     job = job or reserve(db, source)
     stop = Event()
     worker = Thread(target=heartbeat, args=(db, job, stop), daemon=True)
@@ -248,9 +266,13 @@ def run(db, source="tudo", job=None):
     try:
         before = status(db)
         sources = before["fontes"]
+        index = before["receita_nacional"]
+        nationwide = nationwide or os.getenv("POLITICO_RECEITA_NACIONAL") == "1" or bool(index["ativa"])
         pending = {source}
         if source == "tudo":
             pending = {s for s in INITIAL if before["pronto"] or sources[s]["status"] != "ok"}
+            if nationwide and not index["ativa"]:
+                pending.add("cnpj")
         elif source in ("embargos", "deter"):
             pending.add("imoveis")
         complete = {s for s in INITIAL if sources[s]["ultimo_sucesso"]}
@@ -260,7 +282,15 @@ def run(db, source="tudo", job=None):
         for name in SOURCES:
             if name not in pending:
                 continue
-            item = run_source(db, job, name, sources[name]["ultimo_sucesso"])
+            item = run_source(
+                db,
+                job,
+                name,
+                sources[name]["ultimo_sucesso"],
+                nationwide=nationwide,
+                refresh=source in ("cnpj", "tudo"),
+                month=month,
+            )
             if item is None:
                 continue
             if name == "prodes":
