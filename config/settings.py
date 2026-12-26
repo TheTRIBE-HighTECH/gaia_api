@@ -83,3 +83,20 @@ class SystemConfig:
     min_area_alert_ha:       float = 3.0
 
 config = SystemConfig()
+
+
+# Horário civil de Brasília, inclusive para o agendador local.
+POLITICO_CRON = {
+    key: os.getenv("POLITICO_CRON_" + key.upper(), cron)
+    for key, cron in {
+        "embargos": "0 1 * * 0", "deter": "0 3 * * *",
+        "cnpj": "0 1 5 * *", "tse_doacoes": "0 1 9 * *",
+        "camara": "0 2 * * 1", "senado": "0 3 * * 1", "votacoes": "0 5 * * *",
+    }.items()
+}
+POLITICO_TTL = {
+    key: int(os.getenv("POLITICO_TTL_HORAS_" + key.upper(), hours))
+    for key, hours in dict(embargos=192, deter=48, imoveis=192, cnpj=840,
+                           tse_doacoes=840, camara=192, senado=192, votacoes=48).items()
+}
+POLITICO_FALHAS = int(os.getenv("POLITICO_FALHAS", "3"))

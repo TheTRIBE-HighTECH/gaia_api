@@ -23,3 +23,6 @@ data/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+.politico-cache/
+*.zip

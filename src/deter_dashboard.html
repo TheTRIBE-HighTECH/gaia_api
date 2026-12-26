@@ -21,6 +21,8 @@
   button:disabled { opacity: .65; cursor: progress; }
   #status[data-error="true"] { color: #9b2c20; font-weight: 600; }
   #map { height: clamp(16rem, 45vh, 28rem); margin-top: 1rem; }
+  details { border-top: 1px solid #d4e1dc; padding: .8rem 0; overflow-wrap: anywhere; }
+  summary { cursor: pointer; font-weight: 600; }
   .table-scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: .55rem; border-bottom: 1px solid #e0ebe6; }
@@ -52,7 +54,12 @@
       </table>
     </div>
   </section>
+  <section aria-label="Política">
+    <h2>Política · vínculos documentados</h2>
+    <div id="cadeias-politicas" aria-live="polite"></div>
+  </section>
 </main>
+<script src="/dashboard/politico.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   const element = id => document.getElementById(id);
@@ -95,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch('/api/dashboard/data?days=' + encodeURIComponent(days), { cache: 'no-store' });
       if (!response.ok) throw new Error('Consulta indisponível');
       const data = await response.json();
+      window.renderPolitico?.(data);
       element('source').textContent = 'Fonte: ' + data.source;
       element('period').textContent = day(data.period.start) + ' a ' + day(data.period.end) + ' (UTC)';
       element('freshness').textContent = data.update?.last_success_at

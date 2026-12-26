@@ -416,6 +416,10 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
     <!-- ── POLÍTICA ─────────────────────────────────────────── -->
     <div class="sp" id="panel-politico">
       <div class="sc">
+        <div class="st">// IMÓVEIS E DOAÇÕES REGISTRADAS</div>
+        <div id="cadeias-politicas" class="vinc-result" data-demo="1" aria-live="polite"></div>
+      </div>
+      <div class="sc">
         <div class="st">// IDENTIDADE PARLAMENTAR</div>
         <form class="vinc-form" onsubmit="consultarParlamentar(event)">
           <label>Nome <input name="nome" required minlength="2" maxlength="100"></label>
@@ -432,7 +436,7 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
         <div id="parlamentares-result" class="vinc-result" role="status"></div>
       </div>
       <div class="sc">
-        <div class="st">// VÍNCULOS POLÍTICOS DOCUMENTADOS</div>
+        <div class="st">// ACERVO EXTERNO · SEM VALIDAÇÃO AUTOMÁTICA</div>
         <form class="vinc-form" onsubmit="consultarVinculos(event, 'politico')">
           <label>Identificador da rede CAR <input name="rede_id" required maxlength="100"></label>
           <label>Chave de acesso ao GAIA <input name="gaia_key" type="password" autocomplete="off"></label>
@@ -454,13 +458,13 @@ html,body{height:100%;overflow:hidden;font-family:monospace;background:var(--bg)
       </div>
     </div>
 
-    <!-- ── CARTÓRIO · LAVAGEM FUNDIÁRIA ─────────────────────────── -->
+    <!-- ── CARTÓRIO · ANÁLISE CADASTRAL ─────────────────────────── -->
     <div class="sp" id="panel-cartorial">
       <div class="sc">
         <div class="st" style="color:#FB923C">// DEMONSTRAÇÃO · CADEIA CARTORIAL SIMULADA</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px" id="car-kpis">
           <div class="kp" style="border-color:#FB923C33"><div class="kn" style="color:#FB923C" id="car-k1">3</div><div class="kl">cadeias analisadas</div></div>
-          <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="car-k2">3</div><div class="kl">lavagem confirmada</div></div>
+          <div class="kp" style="border-color:#F8717133"><div class="kn" style="color:#F87171" id="car-k2">3</div><div class="kl">cadeia simulada</div></div>
           <div class="kp" style="border-color:#FBBF2433"><div class="kn" style="color:#FBBF24" id="car-k3">52,900</div><div class="kl">ha suspeitos</div></div>
           <div class="kp" style="border-color:#34D39933"><div class="kn" style="color:#34D399" id="car-k4">18</div><div class="kl">padrões detectados</div></div>
         </div>
@@ -736,7 +740,7 @@ var SAT_DATA = [
 var CAR_CADEIAS = [
   {
     matricula:"MAT-RO-000847-2019", municipio:"Candeias do Jamari", uf:"RO",
-    area_ha:18400, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    area_ha:18400, score:100, nivel:"CADEIA_SIMULADA",
     anos:6, titulares:3, transferencias:3, vtns_abaixo:3,
     valor_total:1886000, hash:"48d1f60c78313902",
     alertas:[
@@ -754,13 +758,13 @@ var CAR_CADEIAS = [
   },
   {
     matricula:"MAT-PA-003421-2021", municipio:"São Félix do Xingu", uf:"PA",
-    area_ha:9800, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    area_ha:9800, score:100, nivel:"CADEIA_SIMULADA",
     anos:8, titulares:5, transferencias:4, vtns_abaixo:4,
     valor_total:832000, hash:"a2c9e3f14b770051",
     alertas:[
-      {tipo:"VELOCIDADE_TRANSFERENCIA",   evidencia:"4 transferências em 8 anos (2013→2021) com 5 titulares distintos — cadeia de laranjas."},
+      {tipo:"VELOCIDADE_TRANSFERENCIA",   evidencia:"4 transferências em 8 anos (2013→2021) com 5 titulares distintos — cadeia simulada."},
       {tipo:"SUBVALORACAO_VTN",           evidencia:"Valores entre R$5–20/ha vs VTN R$2.900/ha. Todas as transações < 1% do referencial."},
-      {tipo:"CADEIA_LARANJA",             evidencia:"5 titulares distintos, área constante (9.800 ha), coordenadas idênticas ao longo de 8 anos."},
+      {tipo:"MULTIPLOS_TITULARES",             evidencia:"5 titulares distintos, área constante (9.800 ha), coordenadas idênticas ao longo de 8 anos."},
       {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2013, São Félix do Xingu — alto risco documentado (MPF 2019)."},
     ],
     linha_tempo:[
@@ -773,14 +777,14 @@ var CAR_CADEIAS = [
   },
   {
     matricula:"MAT-MT-007812-2022", municipio:"Alta Floresta", uf:"MT",
-    area_ha:24700, score:100, nivel:"LAVAGEM_CONFIRMADA",
+    area_ha:24700, score:100, nivel:"CADEIA_SIMULADA",
     anos:6, titulares:3, transferencias:5, vtns_abaixo:4,
     valor_total:7543000, hash:"9f1d2a8c45e36b70",
     alertas:[
       {tipo:"FRAGMENTACAO_REAGRUPAMENTO", evidencia:"Área-mãe (24.700 ha) fragmentada em 4 lotes de 6.175 ha em 2 dias, reagrupada sob nova empresa em 2022."},
       {tipo:"SUBVALORACAO_VTN",           evidencia:"Fragmentos vendidos a R$50/ha vs VTN R$5.100/ha (1%). Ganho oculto estimado: ~R$614 M."},
       {tipo:"USUCAPIAO_AREA_PUBLICA",     evidencia:"Origem: usucapião 2016, Alta Floresta — 3ª maior área de grilagem MT (Imazon 2022)."},
-      {tipo:"CADEIA_LARANJA",             evidencia:"3 titulares com endereços comuns em Sinop/MT. PJ constituída 30 dias antes da 1ª transação."},
+      {tipo:"MULTIPLOS_TITULARES",             evidencia:"3 titulares com endereços comuns em Sinop/MT. PJ constituída 30 dias antes da 1ª transação."},
     ],
     linha_tempo:[
       {data:"2016-11-12", titular:"Titular fictício 8",             natureza:"usucapião",    area:24700, valor:617500},
@@ -795,7 +799,7 @@ function renderCartorialPanel(){
   // KPIs
   var totalHa = CAR_CADEIAS.reduce(function(s,c){return s+c.area_ha;},0);
   var totalAlertas = CAR_CADEIAS.reduce(function(s,c){return s+c.alertas.length;},0);
-  var confirmadas = CAR_CADEIAS.filter(function(c){return c.nivel==="LAVAGEM_CONFIRMADA";}).length;
+  var confirmadas = CAR_CADEIAS.filter(function(c){return c.nivel==="CADEIA_SIMULADA";}).length;
   document.getElementById("car-k1").textContent = CAR_CADEIAS.length;
   document.getElementById("car-k2").textContent = confirmadas;
   document.getElementById("car-k3").textContent = totalHa.toLocaleString("pt-BR");
@@ -842,7 +846,7 @@ function selecionarCadeia(idx){
 function renderCadeiaTimeline(idx){
   var c = CAR_CADEIAS[idx];
   var TCOR = {usucapião:"#A78BFA",aquisição:"#60A5FA",partilha:"#FBBF24",retificação:"#F87171",fragmentação:"#FB923C",reagrupamento:"#34D399",dação:"#94A3B8"};
-  var ACOR = {SUBVALORACAO_VTN:"#F87171",COORDENADA_IDENTICA:"#FB923C",VELOCIDADE_TRANSFERENCIA:"#FBBF24",FRAGMENTACAO_REAGRUPAMENTO:"#60A5FA",RETIFICACAO_EXPANSIVA:"#F87171",REGISTRO_SEM_HISTORICO:"#A78BFA",USUCAPIAO_AREA_PUBLICA:"#EF4444",CADEIA_LARANJA:"#FBBF24"};
+  var ACOR = {SUBVALORACAO_VTN:"#F87171",COORDENADA_IDENTICA:"#FB923C",VELOCIDADE_TRANSFERENCIA:"#FBBF24",FRAGMENTACAO_REAGRUPAMENTO:"#60A5FA",RETIFICACAO_EXPANSIVA:"#F87171",REGISTRO_SEM_HISTORICO:"#A78BFA",USUCAPIAO_AREA_PUBLICA:"#EF4444",MULTIPLOS_TITULARES:"#FBBF24"};
   var html = "";
   // Header
   html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">'
@@ -888,8 +892,8 @@ function renderPatterns(){
     {tipo:"USUCAPIAO_AREA_PUBLICA",     cor:"#EF4444", n:3, desc:"Usucapião em área de dominialidade pública documentada (CF art.191 §único = nulo)."},
     {tipo:"FRAGMENTACAO_REAGRUPAMENTO", cor:"#60A5FA", n:2, desc:"Área fracionada para evitar limiar SIGEF, reagrupada sob novo CNPJ."},
     {tipo:"COORDENADA_IDENTICA",        cor:"#FB923C", n:2, desc:"Mesmas coordenadas em matrículas distintas — duplo registro ou sobreposição intencional."},
-    {tipo:"CADEIA_LARANJA",             cor:"#FBBF24", n:2, desc:"Múltiplos titulares nominais com área e localização constantes ao longo de anos."},
-    {tipo:"VELOCIDADE_TRANSFERENCIA",   cor:"#34D399", n:1, desc:"3+ transferências em < 36 meses — lavagem por circulação rápida de titularidade."},
+    {tipo:"MULTIPLOS_TITULARES",             cor:"#FBBF24", n:2, desc:"Múltiplos titulares nominais com área e localização constantes ao longo de anos."},
+    {tipo:"VELOCIDADE_TRANSFERENCIA",   cor:"#34D399", n:1, desc:"3+ transferências em < 36 meses — circulação rápida de titularidade."},
     {tipo:"RETIFICACAO_EXPANSIVA",      cor:"#A78BFA", n:1, desc:"'Retificação' cartorial que expande a área > 150% sem novo georreferenciamento."},
     {tipo:"REGISTRO_SEM_HISTORICO",     cor:"#94A3B8", n:1, desc:"Município sem histórico fundiário privado documentado antes de 2000."},
   ];
@@ -1548,7 +1552,7 @@ function consultarImovelSicar(event){
 }
 
 function consultarVinculos(event, modulo){
-  return consultarDadosDocumentados(event, '/api/' + modulo + '/analisar', modulo + '-result', function(campos){
+  return consultarDadosDocumentados(event, '/api/' + modulo + (modulo === 'politico' ? '/documentos' : '/analisar'), modulo + '-result', function(campos){
     return {rede_id: String(campos.get('rede_id')).trim(), sandbox: 'false'};
   }, function(painel, dados){
     acrescentarResultado(painel, dados.aviso);
@@ -1565,7 +1569,7 @@ function consultarVinculos(event, modulo){
       componente.evidencias.forEach(function(item){
         var pessoa = dados.parlamentares[item.parlamentar_id];
         var identificacao = pessoa ? pessoa.nome + ' (' + item.parlamentar_id + ')' : item.parlamentar_id;
-        acrescentarResultado(painel, [identificacao, item.descricao, item.fonte, item.referencia, item.revisado_em].join(' · '));
+        acrescentarResultado(painel, [identificacao, item.fonte, item.referencia, item.revisado_em].join(' · '));
       });
     });
   });
@@ -1582,11 +1586,11 @@ function consultarTse(event, offset, form){
     if(!dados.registros.length) acrescentarResultado(painel, 'Nenhum registro para esta candidatura.');
     dados.registros.forEach(function(item){
       if(item.VR_BEM_CANDIDATO !== undefined){
-        acrescentarResultado(painel, [item.DS_TIPO_BEM_CANDIDATO, item.DS_BEM_CANDIDATO, 'R$ ' + item.VR_BEM_CANDIDATO].join(' · '));
+        acrescentarResultado(painel, [item.DS_TIPO_BEM_CANDIDATO, item.area_ha + ' ha · declarado_nao_verificado', 'R$ ' + item.VR_BEM_CANDIDATO].join(' · '));
       } else {
-        acrescentarResultado(painel, [item.DT_RECEITA, item.NM_DOADOR, item.DS_ORIGEM_RECEITA, 'R$ ' + item.VR_RECEITA].join(' · '));
+        acrescentarResultado(painel, [item.DT_RECEITA, item.DS_ORIGEM_RECEITA, 'R$ ' + item.VR_RECEITA].join(' · '));
         item.doadores_originarios.forEach(function(doador){
-          acrescentarResultado(painel, 'Doador originário: ' + doador.NM_DOADOR_ORIGINARIO + ' · R$ ' + doador.VR_RECEITA);
+          acrescentarResultado(painel, 'Origem declarada · R$ ' + doador.VR_RECEITA);
         });
       }
     });
@@ -2069,7 +2073,7 @@ var PERM_AREAS = [
   { nome:'TI Karipuna', uf:'RO', area_ha:152000,
     fogo:72,        // risco de fogo (FIRMS densidade + histórico) 0-100 (maior = mais risco)
     pressao:65,     // pressão PRODES/Hurst H=0.818 projetada
-    politico:80,    // score político (parlamentares anti-TI na região)
+    politico:80,    // score político (simulação)
     fundiario:90,   // risco fundiário (CAR sobrepostos, grilagem confirmada)
     distBuffer:55   // distância a áreas sem proteção formal (maior = mais risco)
   },
@@ -2274,8 +2278,9 @@ renderVazFormula(VAZ_PROJETOS[0]);
 renderVazTable(VAZ_PROJETOS[0]);
 renderVazChart(VAZ_PROJETOS[0]);
 (function(){var a=PERM_AREAS[0];var s=calcPermScore(a);renderPermGauge(s);renderPermRadar(a);renderPermVetores(a);renderPermRecomendacao(s,a);})();
-toast('GAIA v15 · cartorial_engine · lavagem fundiária carregada');
+toast('GAIA v15 · cartorial_engine · análise cadastral carregada');
 
 </script>
 
+<script src="/dashboard/politico.js"></script>
 </body></html>

@@ -118,7 +118,10 @@ def test_vinculos_documentais_cruzam_chaves_e_resolvem_nome_oficial(client, monk
     assert vinculos["n_vinculos"] == 1
     assert vinculos["titularidades"][0]["referencia"] == "DOC-123"
     assert "titular_ref" not in vinculos["titularidades"][0]
-    response = client.get("/api/politico/analisar", params=params)
+    # O acervo manual continua consultável em separado e não alimenta a cadeia oficial.
+    monkeypatch.setenv("POLITICO_DB", str(tmp_path / "oficial.db"))
+    assert client.get("/api/politico/analisar", params=params).json()["POL_VINCULOS"] is None
+    response = client.get("/api/politico/documentos", params=params)
     assert response.status_code == 200
     politico = response.json()
     assert politico["parlamentares"]["DEP-123"]["nome"] == "Nome da Câmara"
@@ -129,7 +132,7 @@ def test_vinculos_documentais_cruzam_chaves_e_resolvem_nome_oficial(client, monk
     vazio = client.get("/api/beneficiarios/analisar", params={**params, "rede_id": "AUSENTE"})
     assert vazio.json()["titularidades"] == []
     arquivo.write_text(json.dumps([{"tipo": "titularidade"}]))
-    assert client.get("/api/politico/analisar", params=params).status_code == 503
+    assert client.get("/api/politico/documentos", params=params).status_code == 503
 
 
 def test_busca_historica_senado_le_uf_do_mandato(client, monkeypatch, tmp_path):

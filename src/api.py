@@ -362,6 +362,8 @@ if HAS_FASTAPI:
     def requires_api_key(path: str, method: str) -> bool:
         if not path.startswith("/api/") or method == "OPTIONS":
             return False
+        if path in {"/api/politico/sincronizar", "/api/politico/sincronizacao/status"}:
+            return False  # Dependência exclusiva GAIA_ADMIN_TOKEN nas duas rotas
         return method not in {"GET", "HEAD"} or any(
             path == route or path.startswith(route + "/") for route in protected_reads
         )
@@ -386,7 +388,7 @@ if HAS_FASTAPI:
         allow_origins=[origin.strip() for origin in os.getenv("GAIA_CORS_ORIGINS", "").split(",")
                        if origin.strip() and origin.strip() != "*"],
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-GAIA-API-Key"],
+        allow_headers=["Content-Type", "X-GAIA-API-Key", "Authorization"],
     )
     app.include_router(field_router)
 
@@ -467,7 +469,7 @@ if HAS_FASTAPI:
     except Exception as e:
         logger.warning(f"FeedbackLoop endpoints: {e}")
     try:
-        from politico_engine import register_endpoints as reg_pol
+        from src.politico_engine import register_endpoints as reg_pol
         reg_pol(app)
     except Exception as e:
         logger.warning(f"PoliticoEngine endpoints: {e}")
@@ -495,6 +497,10 @@ if HAS_FASTAPI:
     def dashboard():
         return FileResponse(Path(__file__).with_name("deter_dashboard.html"), media_type="text/html")
 
+    @app.get("/dashboard/politico.js", include_in_schema=False)
+    def dashboard_politico():
+        return FileResponse(Path(__file__).with_name("politico.js"), media_type="application/javascript")
+
     @app.get("/dashboard/demo", response_class=HTMLResponse, include_in_schema=False)
     def dashboard_demo():
         return FileResponse(Path(__file__).with_name("gaia_dashboard.html"), media_type="text/html")
@@ -504,8 +510,15 @@ if HAS_FASTAPI:
         end = datetime.now(timezone.utc).date()
         start = (end - timedelta(days=days - 1)).isoformat()
         data = request.app.state.db.get_dashboard_alerts(DETER_SOURCE, start, end.isoformat())
+        from src.politico_engine import dashboard as political_data
+        try:
+            political = political_data()
+        except SQLAlchemyError:
+            logger.error("Base política indisponível")
+            political = {"POL_TOP": None, "POL_VINCULOS": None, "POL_RESUMO": None,
+                         "POL_STATUS": {"status": "erro", "desatualizado": True}}
         return JSONResponse(
-            {**data, "source": DETER_SOURCE, "period": {"start": start, "end": end.isoformat()}},
+            {**data, **political, "source": DETER_SOURCE, "period": {"start": start, "end": end.isoformat()}},
             headers={"Cache-Control": "no-store"},
         )
 
