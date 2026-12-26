@@ -16,3 +16,7 @@ htmlcov
 **/.terraform
 **/*.tfstate*
 **/*.tfvars
+
+**/.politico-cache
+**/*.zip
+**/receita-nacional

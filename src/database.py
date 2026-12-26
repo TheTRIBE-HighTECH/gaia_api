@@ -219,6 +219,10 @@ class DatabaseManager:
                 """)
             conn.execute(text(f"UPDATE {table} SET is_sandbox = TRUE WHERE {' OR '.join(filters)}"), markers)
 
+    def existing_connection(self):
+        """Conexão para inspecionar o banco existente sem disparar migrações de escrita."""
+        return self._engine.connect()
+
     @contextmanager
     def transaction(self):
         self._ensure_schema()
