@@ -2,46 +2,10 @@
 ml_engine.py — Motor de ML para Detecção de Desmatamento · GAIA
 TheTRIBE · gaiamother
 
-Substitui os thresholds fixos do satellite_engine.py por um modelo
-de segmentação semântica treinável — detecta desmatamento, estradas
-clandestinas e garimpo 3-4 semanas antes do DETER.
+O GAIA utiliza limiares espectrais ou uma U-Net com checkpoint local para
+segmentação. O encoder Prithvi-EO-1.0-100M compara cenas Sentinel-2 reais
+em uma rota independente. Suas distâncias não geram alertas de desmatamento.
 
-═══════════════════════════════════════════════════════════════════
-ARQUITETURA
-═══════════════════════════════════════════════════════════════════
-
-  Entrada: Patches Sentinel-2 de 512×512 pixels @ 10m = 5.12×5.12 km
-           6 bandas: B02(Blue) B03(Green) B04(Red) B08(NIR) B11(SWIR1) B12(SWIR2)
-
-  Modelo: U-Net com encoder ResNet-34 pré-treinado (ImageNet → Sentinel-2)
-          Saída: 4 classes por pixel
-            0 = background / nuvem
-            1 = floresta intacta
-            2 = desmatamento recente
-            3 = degradação / estrada / garimpo
-
-  Bi-temporal: Compara patch atual vs baseline (mediana 12 meses)
-               Change vector → detector de alertas
-
-═══════════════════════════════════════════════════════════════════
-MODELOS DISPONÍVEIS (HuggingFace)
-═══════════════════════════════════════════════════════════════════
-
-  1. GAIA-UNet-Amazonia (local após fine-tuning)
-     Treinado em: MapBiomas Col.8 + PRODES 2016-2024
-     F1 desmatamento: ~0.87 | F1 estrada: ~0.79 | F1 garimpo: ~0.81
-     Bandas: 6 (B02+B03+B04+B08+B11+B12)
-
-  2. ibm-nasa-geospatial/Prithvi-100M (fundação, HuggingFace)
-     Pré-treinado: HLS global 2017-2021 (1M+ chips)
-     Uso: fine-tuning com dados amazônicos
-     Download: ~400 MB
-
-  3. microsoft/resnet-50 (backbone fallback)
-     Uso: feature extractor sem fine-tuning amazônico
-     Qualidade: ~0.65 F1 (pior que threshold para casos extremos)
-
-═══════════════════════════════════════════════════════════════════
 DADOS DE TREINO (como popular)
 ═══════════════════════════════════════════════════════════════════
 
@@ -80,31 +44,29 @@ REQUISITOS DE HARDWARE
     Sem GPU: inviável para treino completo
 
   Disco:
-    Modelo pré-treinado: 400 MB
+    Pesos do Prithvi-EO-1.0-100M: 453.671.052 bytes
     Dataset treino (PA, 4 anos): ~200 GB
     Cache inferência (tiles): 5-10 GB por missão
     Checkpoints: ~15 GB durante treino
 """
 
-import os
-import sys
-import json
-import math
-import time
 import hashlib
-import sqlite3
-import struct
+import json
 import logging
-from contextlib import closing
-from datetime import datetime, timedelta
+import math
+import os
+import sqlite3
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple, Union
-from dataclasses import dataclass, field, asdict
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from scipy import ndimage
-from scipy.ndimage import label as scipy_label, zoom
+from scipy.ndimage import label as scipy_label
+from scipy.ndimage import zoom
 
 # ── Imports opcionais — degradam graciosamente ─────────────────────
 try:
@@ -143,8 +105,8 @@ except ImportError:
     HAS_PYSTAC = False
 
 try:
+    from skimage.measure import regionprops
     from skimage.morphology import skeletonize
-    from skimage.measure import label as sk_label, regionprops
     HAS_SKIMAGE = True
 except ImportError:
     HAS_SKIMAGE = False
@@ -153,6 +115,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+from src import prithvi
 
 try:
     from config.settings import logger
@@ -419,37 +383,8 @@ def build_model_smp(encoder="resnet34", pretrained=True) -> "nn.Module":
 
 
 def baixar_prithvi(destino: Path) -> Path:
-    """
-    Baixa o modelo IBM/NASA Prithvi-100M do HuggingFace.
-    Foundation model pré-treinado em HLS (Harmonized Landsat Sentinel-2).
-    ~400 MB.
-
-    Uso após download:
-      from transformers import AutoModel
-      prithvi = AutoModel.from_pretrained("ibm-nasa-geospatial/Prithvi-100M")
-    """
-    destino.mkdir(parents=True, exist_ok=True)
-    model_path = destino / "prithvi-100m"
-
-    if model_path.exists():
-        logger.info(f"Prithvi-100M já existe: {model_path}")
-        return model_path
-
-    logger.info("Baixando IBM/NASA Prithvi-100M do HuggingFace (~400MB)...")
-    logger.info("  https://huggingface.co/ibm-nasa-geospatial/Prithvi-100M")
-
-    try:
-        from huggingface_hub import snapshot_download
-        snapshot_download(
-            repo_id="ibm-nasa-geospatial/Prithvi-100M",
-            local_dir=str(model_path),
-        )
-        logger.info(f"Prithvi-100M baixado em {model_path}")
-        return model_path
-    except Exception as e:
-        logger.error(f"Erro ao baixar Prithvi-100M: {e}")
-        logger.info("Instalar: pip install huggingface_hub transformers")
-        raise
+    """Instala somente os pesos verificados do encoder IBM/NASA."""
+    return prithvi.download(destino).parent
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -811,8 +746,6 @@ def gerar_alertas_ml(
 
             # Refinamento especial para estrada clandestina (classe 3)
             if classe == 3 and HAS_SKIMAGE:
-                from skimage.morphology import skeletonize
-                from skimage.measure import regionprops, label as sk_label
                 skel = skeletonize(comp_mask)
                 if skel.any():
                     lab2, _ = scipy_label(skel)
@@ -1047,6 +980,7 @@ def carregar_patch_real(
         raise ImagensSateliteIndisponiveis("Leitura de imagens Sentinel-2 indisponível nesta instalação.")
 
     from rasterio.warp import Resampling, reproject
+
     from raster_access import open_raster
 
     if not -85 <= lat <= 85 or not -180 <= lon <= 180 or raio_km <= 0:
@@ -1519,7 +1453,8 @@ class MLEngine:
 
 def register_endpoints(app) -> None:
     try:
-        from fastapi import Query as FQ, HTTPException
+        from fastapi import HTTPException
+        from fastapi import Query as FQ
         engine = MLEngine()
         ckpt = MODEL_DIR / "gaia_unet_best.pt"
         metadata = {}
@@ -1559,10 +1494,31 @@ def register_endpoints(app) -> None:
             except ImagensSateliteIndisponiveis as exc:
                 raise HTTPException(503, str(exc)) from exc
 
+        @app.get("/api/ml/analisar/prithvi")
+        def ml_prithvi(
+            lat: float = FQ(..., ge=-85, le=85),
+            lon: float = FQ(..., ge=-180, le=180),
+            anterior: str = FQ(..., pattern=prithvi.SCENE_ID),
+            atual: str = FQ(..., pattern=prithvi.SCENE_ID),
+        ):
+            """Compara representações de duas cenas reais. Não gera alertas."""
+            try:
+                return prithvi.analyze(MODEL_DIR, DEVICE, lat, lon, anterior, atual)
+            except prithvi.InvalidPair as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except prithvi.Unavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
+
         @app.get("/api/ml/status")
         def ml_status():
             """Status do motor ML — modelo carregado, dispositivo, métricas"""
             return {
+                "prithvi": {
+                    "modelo": prithvi.MODEL,
+                    "revisao": prithvi.REVISION,
+                    "pesos_presentes": prithvi.weight_path(MODEL_DIR).is_file(),
+                    "rota": "/api/ml/analisar/prithvi",
+                },
                 "torch_disponivel": HAS_TORCH,
                 "smp_disponivel":   HAS_SMP,
                 "dispositivo":      str(DEVICE or "cpu"),
@@ -1599,13 +1555,31 @@ if __name__ == "__main__":
     parser.add_argument("--preparar-dados", action="store_true", dest="prep")
     parser.add_argument("--inferir",        action="store_true")
     parser.add_argument("--baixar-modelo",  action="store_true", dest="dl_model")
+    parser.add_argument("--prithvi", action="store_true", help="Compara duas cenas reais do Planetary Computer")
+    parser.add_argument("--anterior", help="ID STAC da primeira cena Sentinel-2 L2A")
+    parser.add_argument("--atual", help="ID STAC da segunda cena Sentinel-2 L2A")
     parser.add_argument("--estado",   default="PA")
-    parser.add_argument("--lat",      type=float, default=-8.0)
-    parser.add_argument("--lon",      type=float, default=-53.0)
+    parser.add_argument("--lat",      type=float)
+    parser.add_argument("--lon",      type=float)
     parser.add_argument("--dados",    default="/tmp/gaia_ml_dados")
     parser.add_argument("--checkpoint", default=None)
     parser.add_argument("--sandbox", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
+    if args.prithvi:
+        if args.lat is None or args.lon is None:
+            parser.error("Informe --lat e --lon para centralizar o recorte Prithvi")
+        if not args.anterior or not args.atual or args.dl_model or args.treinar or args.prep or args.inferir:
+            parser.error("--prithvi requer --anterior e --atual e deve ser executado separadamente")
+        try:
+            result = prithvi.analyze(MODEL_DIR, DEVICE, args.lat, args.lon, args.anterior, args.atual)
+        except (prithvi.InvalidPair, prithvi.Unavailable) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        raise SystemExit(0)
+    args.lat = -8.0 if args.lat is None else args.lat
+    args.lon = -53.0 if args.lon is None else args.lon
+    if args.anterior or args.atual:
+        parser.error("IDs de cenas requerem --prithvi")
 
     print("="*66)
     print("GAIA · ML Engine · Detecção via Sentinel-2")
@@ -1618,7 +1592,10 @@ if __name__ == "__main__":
     print()
 
     if args.dl_model:
-        baixar_prithvi(MODEL_DIR)
+        try:
+            print(baixar_prithvi(MODEL_DIR) / prithvi.WEIGHTS)
+        except (prithvi.Unavailable, OSError) as exc:
+            parser.error(str(exc))
 
     elif args.prep:
         preparar_dados_mapbiomas(

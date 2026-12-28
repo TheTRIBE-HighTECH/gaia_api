@@ -183,3 +183,10 @@ def test_dashboard_keeps_deter_records_and_reports_failed_refresh(client, monkey
     assert after_failure['update']['status'] == 'failed'
     assert after_failure['update']['last_success_at'] == loaded['update']['last_success_at']
     assert after_failure['alerts'] == loaded['alerts']
+
+
+def test_prithvi_route_requires_the_existing_ml_key(client):
+    route = "/api/ml/analisar/prithvi"
+    assert client.get(route).status_code == 401
+    assert client.get(route, headers=HEADERS).status_code == 422
+    assert client.get("/openapi.json").json()["paths"][route]["get"]["security"] == [{"GaiaApiKey": []}]

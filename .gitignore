@@ -23,3 +23,8 @@ data/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Pesos locais de ML
+*.pt
+*.pth
+*.safetensors

@@ -70,6 +70,10 @@ O campo `sandbox` identifica simulações. O painel `/dashboard` lista alertas D
 
 Bancos auxiliares e caches de integrações com caminho em `/tmp` são locais à instância do Cloud Run. Para reter registros de ancoragem entre reinicializações, configure `CUSTODY_DB` em um volume persistente que suporte SQLite.
 
+### Comparar cenas com Prithvi
+
+A rota protegida `GET /api/ml/analisar/prithvi` compara duas cenas Sentinel-2 L2A do Planetary Computer. O comando `python -m src.ml_engine --baixar-modelo` instala os pesos oficiais verificados em `GAIA_MODELS`. A comparação produz uma grade de diferenças para revisão, sem atribuir classes ou gerar alertas. Consulte [a instalação, os exemplos e os dez resultados na Amazônia](docs/prithvi/README.md).
+
 ## Docker
 
 ```bash
