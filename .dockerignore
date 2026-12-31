@@ -16,3 +16,7 @@ htmlcov
 **/.terraform
 **/*.tfstate*
 **/*.tfvars
+
+**/*.pt
+**/*.pth
+**/*.safetensors

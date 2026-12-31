@@ -183,3 +183,42 @@ def test_dashboard_keeps_deter_records_and_reports_failed_refresh(client, monkey
     assert after_failure['update']['status'] == 'failed'
     assert after_failure['update']['last_success_at'] == loaded['update']['last_success_at']
     assert after_failure['alerts'] == loaded['alerts']
+
+
+def test_prithvi_route_requires_the_existing_ml_key(client):
+    route = "/api/ml/analisar/prithvi"
+    assert client.get(route).status_code == 401
+    assert client.get(route, headers=HEADERS).status_code == 422
+    assert client.get("/openapi.json").json()["paths"][route]["get"]["security"] == [{"GaiaApiKey": []}]
+
+
+def test_prithvi_event_requires_authentication_and_mapped_event(client, monkeypatch):
+    from src import prithvi, prithvi_classifier
+
+    route = "/api/ml/analisar/prithvi/classificar"
+    params = {
+        "lat": -5.0, "lon": -55.0, "evento_mapeado": True,
+        "cena": "S2B_MSIL2A_20240428T140709_R110_T21MVP_20240428T171806",
+    }
+    assert client.get(route, params=params).status_code == 401
+    assert client.get("/openapi.json").json()["paths"][route]["get"]["security"] == [{"GaiaApiKey": []}]
+
+    def invoke(**changes):
+        return client.get(route, params={**params, **changes}, headers=HEADERS)
+
+    def fake_classifier(*args):
+        assert args[2:] == (params["lat"], params["lon"], params["cena"])
+        return {"classe": "garimpo", "sintetico": False}
+
+    monkeypatch.setattr(prithvi_classifier, "classify", fake_classifier)
+    for invalid in ({"evento_mapeado": False}, {"lat": 12}, {"cena": "http://example.org/a.tif"}):
+        assert invoke(**invalid).status_code == 422
+    assert invoke().json() == {"classe": "garimpo", "sintetico": False}
+    info = client.get("/api/ml/status", headers=HEADERS).json()["prithvi"]["classificacao"]
+    assert info["rota"] == route and info["somente_eventos_mapeados"]
+
+    def unavailable(*args):
+        raise prithvi.Unavailable("Fonte indisponível.")
+
+    monkeypatch.setattr(prithvi_classifier, "classify", unavailable)
+    assert invoke().status_code == 503

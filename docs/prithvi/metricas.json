@@ -1,0 +1,764 @@
+{
+  "versao": "prithvi-100m-lora-amazonia-v1",
+  "seed": 17,
+  "rank": 4,
+  "sha256_base": "7fac0c8a8693198e32a055e0c5a967f8b005f382182b63df1b29fdcd5c880731",
+  "sha256_adaptador": "07ef6486238353bb59f5c3880b2ac26cbae8532828411a9936a730d5ad7941aa",
+  "sha256_treino": "fe93ca2d5f5143f082dd756404ed6e9cb3350a0ef06784d4d7db82698b65d338",
+  "sha256_teste": "bbf7ba97723dc3a21b15a32c0584dffb28ddd45462cfb1c4845f5b3ce4f6c367",
+  "n_treino": 131,
+  "treino_por_classe": {
+    "desmatamento": 57,
+    "degradacao": 57,
+    "garimpo": 17
+  },
+  "n_excluidos_distancia": 14,
+  "distancia_minima_km": 16.27310188692617,
+  "selecao": {
+    "epocas": 20,
+    "f1_macro_validacao_cruzada": {
+      "4": 0.8495286703312165,
+      "8": 0.8669015993494171,
+      "12": 0.8679908326967151,
+      "20": 0.8912476412476412,
+      "30": 0.8853718756068466
+    },
+    "tiles": 78
+  },
+  "teste": {
+    "n": 115,
+    "acuracia": 0.8695652173913043,
+    "f1_macro": 0.8441576422884833,
+    "classes": {
+      "desmatamento": {
+        "amostras": 54,
+        "previstos": 53,
+        "acertos": 47,
+        "precisao": 0.8867924528301887,
+        "revocacao": 0.8703703703703703,
+        "ic95_precisao_wilson": [
+          0.7742348088800781,
+          0.9470696905229743
+        ],
+        "ic95_revocacao_wilson": [
+          0.7557826977763022,
+          0.9357627925267373
+        ],
+        "f1": 0.8785046728971962
+      },
+      "degradacao": {
+        "amostras": 51,
+        "previstos": 54,
+        "acertos": 46,
+        "precisao": 0.8518518518518519,
+        "revocacao": 0.9019607843137255,
+        "ic95_precisao_wilson": [
+          0.7339988471639411,
+          0.9229693686239466
+        ],
+        "ic95_revocacao_wilson": [
+          0.7902176531891915,
+          0.9573919268923814
+        ],
+        "f1": 0.8761904761904762
+      },
+      "garimpo": {
+        "amostras": 10,
+        "previstos": 8,
+        "acertos": 7,
+        "precisao": 0.875,
+        "revocacao": 0.7,
+        "ic95_precisao_wilson": [
+          0.5291118177871466,
+          0.9775825085499433
+        ],
+        "ic95_revocacao_wilson": [
+          0.3967781474611453,
+          0.8922087325936988
+        ],
+        "f1": 0.7777777777777778
+      }
+    },
+    "ordem": [
+      "desmatamento",
+      "degradacao",
+      "garimpo"
+    ],
+    "matriz": [
+      [
+        47,
+        6,
+        1
+      ],
+      [
+        5,
+        46,
+        0
+      ],
+      [
+        1,
+        2,
+        7
+      ]
+    ]
+  },
+  "geografia": {
+    "tiles_teste": 75,
+    "tiles_comuns": 30,
+    "cenas_comuns": 0,
+    "teste_apenas_tiles_ineditos": {
+      "n": 62,
+      "acuracia": 0.8387096774193549,
+      "f1_macro": 0.8375904640272457,
+      "classes": {
+        "desmatamento": {
+          "amostras": 29,
+          "previstos": 29,
+          "acertos": 24,
+          "precisao": 0.8275862068965517,
+          "revocacao": 0.8275862068965517,
+          "ic95_precisao_wilson": [
+            0.6545156010980476,
+            0.9240214274710876
+          ],
+          "ic95_revocacao_wilson": [
+            0.6545156010980476,
+            0.9240214274710876
+          ],
+          "f1": 0.8275862068965517
+        },
+        "degradacao": {
+          "amostras": 27,
+          "previstos": 27,
+          "acertos": 23,
+          "precisao": 0.8518518518518519,
+          "revocacao": 0.8518518518518519,
+          "ic95_precisao_wilson": [
+            0.6752131457218702,
+            0.9408407222375565
+          ],
+          "ic95_revocacao_wilson": [
+            0.6752131457218702,
+            0.9408407222375565
+          ],
+          "f1": 0.8518518518518519
+        },
+        "garimpo": {
+          "amostras": 6,
+          "previstos": 6,
+          "acertos": 5,
+          "precisao": 0.8333333333333334,
+          "revocacao": 0.8333333333333334,
+          "ic95_precisao_wilson": [
+            0.4364971778135299,
+            0.9699466302516934
+          ],
+          "ic95_revocacao_wilson": [
+            0.4364971778135299,
+            0.9699466302516934
+          ],
+          "f1": 0.8333333333333334
+        }
+      },
+      "ordem": [
+        "desmatamento",
+        "degradacao",
+        "garimpo"
+      ],
+      "matriz": [
+        [
+          24,
+          4,
+          1
+        ],
+        [
+          4,
+          23,
+          0
+        ],
+        [
+          1,
+          0,
+          5
+        ]
+      ]
+    }
+  },
+  "predicoes": [
+    {
+      "id": "deter_amz.120902_hist",
+      "referencia": "degradacao",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.128816_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.134_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.138164_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.143906_hist",
+      "referencia": "garimpo",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.143929_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.144376_hist",
+      "referencia": "garimpo",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.144408_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.144796_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.144939_hist",
+      "referencia": "garimpo",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.1610_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.1791_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.2589_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.3289_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.37293_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.37740_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.39165_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.4032_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.40571_hist",
+      "referencia": "degradacao",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.40634_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.41432_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.41679_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.41767_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.42253_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.43058_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.43090_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.45318_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.45432_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.45955_hist",
+      "referencia": "degradacao",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.46988_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.48146_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.49556_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.50496_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.52149_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.52509_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.53849_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.54226_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.54230_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.54248_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.54271_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.54778_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.55654_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.56631_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.56680_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.56739_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.56894_hist",
+      "referencia": "garimpo",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "deter_amz.56932_hist",
+      "referencia": "degradacao",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.57062_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.57347_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.57373_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.57963_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.57983_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.58189_hist",
+      "referencia": "degradacao",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "deter_amz.58265_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.58779_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.58889_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.59353_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.60933_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.6908_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.8855_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "deter_amz.91941_hist",
+      "referencia": "degradacao",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.0d49ac3e-e771-44b4-89e5-95627be4cd72",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.0f3ea845-6a37-4823-ae00-a20ed23240dd",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.14a451d2-5c32-4b3a-b0c4-4054fca21037",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.1c8c0da0-e3c3-4b22-9463-35fc6083d6c4",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.21bdbcef-6932-44fa-9ade-091af5cfcb82",
+      "referencia": "desmatamento",
+      "predicao": "garimpo"
+    },
+    {
+      "id": "yearly_deforestation_biome.276b8631-f52b-4438-bf2a-05abe464d4f1",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.28a5c048-e4c7-4d56-aa1f-52eb0f4d0b27",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.28bcb2c5-6560-4854-8f07-51f4cc201c5c",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.2bad5fb4-4f00-4578-b9f4-f3c0a76ad401",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.2c058d79-773c-4ca5-b139-cfdfd3e8e18b",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.39a94534-f031-43cc-8a32-d4cf1831cedf",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.3a27ce0c-76b7-4fde-a3bd-fc7e4ae0af88",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.4335cfb7-522f-4955-97bf-099db93cc37d",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.46ffeef1-9d9c-4325-b691-ef4541738f86",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.4a48898a-2e76-4c2b-94e6-8debb32e2f8a",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.4d6b6afb-ad8a-4676-a0c6-09086bad0d64",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.4e62949c-9853-41fd-8da9-1496ce0e1ea3",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.4f9821a8-7055-470b-94fb-c46739f04293",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.51339bb1-7571-41a7-8b7f-3b7179a8031c",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.5ba73c0c-6076-4139-abe6-09d3fafea930",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.61ad5a46-aba1-49a3-a9bf-f4729a1901be",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.6244e2d2-edfc-4397-86b3-7f680b637d75",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.62d2f65b-ba62-4d7b-b1ec-af25ca37e604",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.66364b97-0650-4f3d-b22f-d2303bd68112",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.6c74d804-5341-4ced-b346-c76d431a7f7a",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.6ccf8506-1df3-4c7b-95f5-89cb6348cdb6",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.702ee6eb-cf90-4049-a58b-7992c0bfdfd4",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.7a66cedb-f6ae-4901-9b64-93b2d59019ca",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.7ad03c2a-7395-4f96-a2e0-328b48d89ea1",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.7fd599d0-1bdf-4693-b678-a12e7dd2ca52",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.9875e11a-57c2-43c0-8a32-813b0635ff1e",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.9abd7d33-085e-48b0-a812-ca948ed0100a",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.9cbdbdd4-8275-47c3-96f1-3841b2980139",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.a3dd784a-9310-4e3e-aac8-cc972f7b83cb",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.a74cd40d-912b-4d4d-aa73-c3c20f1c9bcb",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.b14f86ce-e060-4a89-8485-8842f8fc2741",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.b55d51c5-7a0a-4b29-93cc-4ced8b9a6e51",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.c4d9d45f-c980-4092-a039-203b5986737f",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.cd37d31c-2d12-4339-9f51-4d1f9c061c79",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.cd39c2d9-c393-4989-9cf6-aeef25b924aa",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.d47910e9-0111-445f-8b4f-4bf36eb3ecf5",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.d55eff97-6875-4000-a666-31668396423f",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.d6a78c6b-9591-435d-bffe-f4d28acbc756",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.df52584a-c7b5-4c7c-b5a7-7debb6639bb6",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.df6ebc5f-8637-425a-b236-ca4db8049fa1",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.e8056d1a-1c76-44cd-955b-a4dce1e31d83",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.f1acb66d-6bd4-4879-a554-331a48fcc397",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.f1ddf475-5dd2-4eb1-99bb-14b7b85caa46",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.f63df85a-f291-46b7-a56d-11553a5ba4bc",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.fa09c5b3-e4b5-4dd5-9afc-ab5bdfe23972",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.fb023dec-f70a-48d6-aefe-41805a4ae134",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.fe17b2bf-69a1-46fb-852e-dcecc93496c9",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    },
+    {
+      "id": "yearly_deforestation_biome.fe8f1219-93f2-4a8a-a319-22280c78b2bb",
+      "referencia": "desmatamento",
+      "predicao": "degradacao"
+    },
+    {
+      "id": "yearly_deforestation_biome.ff779a2c-c550-479a-8978-769f09a075bc",
+      "referencia": "desmatamento",
+      "predicao": "desmatamento"
+    }
+  ]
+}

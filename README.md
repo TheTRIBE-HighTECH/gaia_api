@@ -70,6 +70,16 @@ O campo `sandbox` identifica simulações. O painel `/dashboard` lista alertas D
 
 Bancos auxiliares e caches de integrações com caminho em `/tmp` são locais à instância do Cloud Run. Para reter registros de ancoragem entre reinicializações, configure `CUSTODY_DB` em um volume persistente que suporte SQLite.
 
+### Classificar eventos da Amazônia com Prithvi
+
+A rota protegida `GET /api/ml/analisar/prithvi/classificar` usa um adaptador LoRA treinado com Sentinel-2 de 2023 e referências PRODES, DETER e Censipam. Em 2024, acertou **100 de 115 eventos** de teste. A classificação exige um evento já mapeado e escolhe entre desmatamento, degradação e garimpo. Não há classe de floresta sem alteração. Apenas dez casos de garimpo entraram no teste.
+
+Veja [as métricas por classe, os limites, a reprodução do treino e a chamada da API](docs/prithvi/treino.md). O adaptador acompanha o código. Instale o modelo base e as dependências de ML antes de consultar a rota.
+
+### Comparar cenas com Prithvi
+
+A rota protegida `GET /api/ml/analisar/prithvi` compara duas cenas Sentinel-2 L2A do Planetary Computer. O comando `python -m src.ml_engine --baixar-modelo` instala os pesos oficiais verificados em `GAIA_MODELS`. A comparação produz uma grade de diferenças para revisão, sem atribuir classes ou gerar alertas. Consulte [a instalação, os exemplos e os dez resultados na Amazônia](docs/prithvi/README.md).
+
 ## Docker
 
 ```bash
