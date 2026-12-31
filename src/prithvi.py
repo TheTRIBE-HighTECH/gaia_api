@@ -106,12 +106,13 @@ def _encoder(path, device, modified):
         raise Unavailable("Não foi possível carregar o encoder Prithvi com PyTorch.") from exc
 
 
-def _encode(weights, images, keep):
+def _encode(weights, images, keep, *, last_block=False):
     """forward_features do ViT, T=1 por data, sem máscara aleatória ou decodificador MAE.
 
-    Entradas em uma grade de 160x160. As posições espaciais fixas seno/cosseno
-    coincidem com o canto 10x10 do plano temporal zero na grade original 14x14.
-    As duas datas usam os mesmos índices de posição e a mesma máscara.
+    As posições espaciais fixas seno/cosseno são recortadas no plano temporal
+    zero da grade original 14x14. Na comparação as datas têm a mesma máscara.
+    Para LoRA, expõe o estado residual e a entrada da última projeção, antes
+    da normalização final. As camadas anteriores são congeladas.
     """
     import torch
     from torch.nn import functional as F
@@ -126,7 +127,10 @@ def _encode(weights, images, keep):
         device = weights["cls_token"].device
         x = torch.as_tensor(images, device=device).unsqueeze(2)
         x = F.conv3d(x, *params("patch_embed.proj"), stride=(1, 16, 16)).flatten(2).transpose(1, 2)
-        pos = weights["pos_embed"][:, 1:197].reshape(1, 14, 14, 768)[:, :10, :10].reshape(1, 100, 768)
+        h, w = keep.shape
+        if h > 14 or w > 14 or images.shape[-2:] != (16 * h, 16 * w):
+            raise InvalidPair("Grade incompatível com as posições do Prithvi.")
+        pos = weights["pos_embed"][:, 1:197].reshape(1, 14, 14, 768)[:, :h, :w].reshape(1, h * w, 768)
         x = (x + pos)[:, torch.as_tensor(keep.ravel(), device=device)]
         cls = weights["cls_token"] + weights["pos_embed"][:, :1]
         x = torch.cat([cls.expand(len(images), -1, -1), x], dim=1)
@@ -138,6 +142,8 @@ def _encode(weights, images, keep):
             x = x + F.linear(attention, *params(block + "attn.proj"))
             hidden = F.gelu(F.linear(norm(x, block + "norm2"), *params(block + "mlp.fc1")))
             x = x + F.linear(hidden, *params(block + "mlp.fc2"))
+        if last_block:
+            return x[:, 1:].cpu().numpy(), hidden[:, 1:].cpu().numpy()
         return norm(x, "norm")[:, 1:].cpu().numpy()
 
 

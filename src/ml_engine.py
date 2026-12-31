@@ -4,7 +4,8 @@ TheTRIBE · gaiamother
 
 O GAIA utiliza limiares espectrais ou uma U-Net com checkpoint local para
 segmentação. O encoder Prithvi-EO-1.0-100M compara cenas Sentinel-2 reais
-em uma rota independente. Suas distâncias não geram alertas de desmatamento.
+em uma rota independente. A adaptação LoRA classifica eventos previamente
+mapeados em outra rota. Nenhuma delas gera alertas de desmatamento.
 
 DADOS DE TREINO (como popular)
 ═══════════════════════════════════════════════════════════════════
@@ -116,7 +117,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "src")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from src import prithvi
+from src import prithvi, prithvi_classifier
 
 try:
     from config.settings import logger
@@ -1509,6 +1510,23 @@ def register_endpoints(app) -> None:
             except prithvi.Unavailable as exc:
                 raise HTTPException(503, str(exc)) from exc
 
+        @app.get("/api/ml/analisar/prithvi/classificar")
+        def ml_prithvi_classificar(
+            lat: float = FQ(..., ge=-19, le=6),
+            lon: float = FQ(..., ge=-75, le=-42),
+            cena: str = FQ(..., pattern=prithvi.SCENE_ID),
+            evento_mapeado: bool = FQ(..., description="Confirma que o ponto é de um evento já mapeado."),
+        ):
+            """Triagem experimental na Amazônia. Sem classe para áreas inalteradas."""
+            if not evento_mapeado:
+                raise HTTPException(422, "Informe um evento previamente mapeado na Amazônia.")
+            try:
+                return prithvi_classifier.classify(MODEL_DIR, DEVICE, lat, lon, cena)
+            except prithvi.InvalidPair as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except prithvi.Unavailable as exc:
+                raise HTTPException(503, str(exc)) from exc
+
         @app.get("/api/ml/status")
         def ml_status():
             """Status do motor ML — modelo carregado, dispositivo, métricas"""
@@ -1518,6 +1536,13 @@ def register_endpoints(app) -> None:
                     "revisao": prithvi.REVISION,
                     "pesos_presentes": prithvi.weight_path(MODEL_DIR).is_file(),
                     "rota": "/api/ml/analisar/prithvi",
+                    "classificacao": {
+                        "modelo": prithvi_classifier.SCHEMA,
+                        "adaptador_presente": prithvi_classifier.CHECKPOINT.is_file(),
+                        "classes": prithvi_classifier.CLASSES,
+                        "somente_eventos_mapeados": True,
+                        "rota": "/api/ml/analisar/prithvi/classificar",
+                    },
                 },
                 "torch_disponivel": HAS_TORCH,
                 "smp_disponivel":   HAS_SMP,

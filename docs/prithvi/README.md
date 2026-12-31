@@ -1,5 +1,7 @@
 # Prithvi na Amazônia
 
+Esta página descreve a comparação de duas datas. Para a classificação supervisionada com uma cena em um ponto já mapeado, consulte o [treino regional e a avaliação por classe](treino.md).
+
 Em 28/12/2026 o GAIA comparou 20 cenas Sentinel-2 L2A em dez pontos, com duas datas por ponto. **Apuí e Altamira apresentaram as maiores distâncias medianas** entre as representações produzidas pelo modelo. As medidas descrevem janelas de aproximadamente 4,8 km de lado ao redor das coordenadas de coleta. Elas não representam o município inteiro.
 
 ![Grades das dez comparações com escala comum e máscara de dados insuficientes](comparacao.svg)
